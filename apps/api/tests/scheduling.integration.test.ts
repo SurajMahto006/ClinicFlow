@@ -358,7 +358,7 @@ describe('Milestone 3 Doctor Scheduling, Holidays & Slot Availability PostgreSQL
       .get(`/api/v1/doctors/${doc.doctorProfile.id}/slots?date=2026-12-14`)
       .set('Cookie', patCookies.rawHeader);
     expect(todaySlots.status).toBe(200);
-    expect(todaySlots.body.availabilityStatus).toBe('provisional');
+    expect(todaySlots.body.availabilityStatus).toBe('live');
     expect(
       todaySlots.body.slots.map((s: { startTimeIst: string; available: boolean }) => ({
         time: s.startTimeIst,
