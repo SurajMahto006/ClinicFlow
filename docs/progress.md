@@ -10,7 +10,7 @@
 | **Milestone 1** | Repository Workspace, Backend & Frontend Foundation, CI (`apps/api`, `apps/web`, `packages/shared`, `e2e`, Express/Pino/Helmet/Zod, Prisma/PostgreSQL, `/health` & `/ready`, Vite/React shell, Vitest + Supertest, GitHub Actions CI) | **Completed (Live DB integration test pending local/cloud PostgreSQL)** |
 | **Milestone 2** | Database Core Schema & Authentication/RBAC (Users, Patient/Doctor profiles, Refresh sessions, Append-only Audit logs, Argon2id, `jose` JWT cookies, CSRF/Origin checks, Auth endpoints, Doctor provisioning CLI/service, Unit/Security/Integration tests) | **Completed (Live DB migration & integration tests pending local/cloud PostgreSQL)** |
 | **Milestone 3** | Doctor Scheduling & Slot Availability Engine (Weekly schedules, clinic-wide & doctor-specific holidays, exceptions, blocked slots, `Asia/Kolkata` slot generator, 30-day/30-min availability APIs) | **Completed (Live DB migration & integration tests pending local/cloud PostgreSQL)** |
-| **Milestone 4** | Appointment Booking, Concurrency Control & Queue Lifecycle (`appointments` schema, dual `btree_gist` GiST exclusion constraints, `409` mapping, cancellation policy `ADR-005`, live slot availability wiring, queue/status transitions, concurrency & constraint test suite) | **Completed (Live DB migration & integration tests pending local/cloud PostgreSQL)** |
+| **Milestone 4** | Appointment Booking, Concurrency Control & Queue Lifecycle (`appointments` schema, dual `btree_gist` GiST exclusion constraints, `409` mapping, cancellation policy `ADR-005`, live slot availability wiring, queue/status transitions, concurrency & constraint test suite) | **Completed & CI-Verified (`postgres:16-alpine`; Render DB Pending)** |
 | **Milestone 5** | Frontend Foundation & Core Patient/Doctor Portals (Vite, React, Tailwind, shadcn/ui, React Router, TanStack Query, RHF + Zod, Patient booking/history, Doctor schedule/queue) | **Next Planned** |
 | **Milestone 6** | Consultation Notes & AI Summary Workflow (Raw notes persistence, provider-independent `ConsultationSummarizer` interface, manual trigger, failure isolation, doctor review/edit UI) | Planned |
 | **Milestone 7** | End-to-End Verification & Production Hardening (Playwright E2E suite, accessibility & security review, deployment configs for Vercel/Render/Managed PostgreSQL) | Planned |
@@ -71,16 +71,17 @@
 
 ## 3. Verification Status & Remaining Blockers
 
-1. **Verified Locally (Executed After Final Edits):**
+1. **Verified Locally (Executed After Edits):**
    - `prisma validate`, `npm run db:generate`, `npm run build`, `npm run typecheck`, `npm run lint`, and `npm test` (**59/59** unit & security tests across `shared`, `api`, `web`).
-2. **CI Pipeline & Migration Readiness Audited (`.github/workflows/ci.yml`):**
-   - Verified `postgres:16-alpine` service, `DATABASE_URL`, ordered `npm run db:migrate:deploy` (4 migrations including `btree_gist`, `appointments_duration_30m_check`, `appointments_doctor_no_active_overlap`, `appointments_patient_no_active_overlap`, and `WHERE ("status" <> 'CANCELLED')`), and sequential `npm run test:integration` covering DB readiness, auth refresh-token rotation/replay, `audit_logs` immutability, scheduling, and all 6 mandatory booking/concurrency + raw SQL constraint scenarios.
-   - Hardened `appointmentErrors.ts` (`23P01` handling for `PrismaClientKnownRequestError` `P2004`/`P2010` and `PrismaClientUnknownRequestError` `ConnectorError`) and injected `nowProvider` into `replaceWeeklySchedule` for deterministic CI execution regardless of runner date.
-   - **CI Execution Status:** Not yet executed on GitHub Actions (no commit/push authorized yet).
-3. **Not Yet Executed Locally (Blocked — No PostgreSQL/Docker Installed on Dev Host):**
-   - `npm run db:migrate:deploy` against PostgreSQL.
-   - `npm run test:integration` (`db.integration.test.ts`, `auth.integration.test.ts`, `scheduling.integration.test.ts`, `appointments.integration.test.ts`).
-   - Live `btree_gist` verification on the intended **Render Managed PostgreSQL** instance.
+2. **GitHub Actions CI Verified (`SurajMahto006/ClinicFlow`):**
+   - **Pushed Branch & Commit:** `origin/main` (`1b7ab6679a0b70c2fe711cfedd50dbd5771c4e7d` initial foundation push, followed by fix `2a87194a42b46f7173623072066556e65892191c` aligning `scheduling.integration.test.ts` to `'live'` availability status).
+   - **CI Run URL:** `https://github.com/SurajMahto006/ClinicFlow/actions/runs/48483017253` (`completed` / `success`).
+   - **Migration Result:** `npm run db:migrate:deploy` applied all 4 migrations (`20261210000000` through `20261210000003`) in order against `postgres:16-alpine`.
+   - **`btree_gist` & Constraints Verified in CI:** `CREATE EXTENSION IF NOT EXISTS btree_gist;`, `appointments_duration_30m_check`, `appointments_doctor_slot_active_uq`, `appointments_doctor_no_active_overlap`, and `appointments_patient_no_active_overlap` installed and enforced overlaps in CI PostgreSQL logs.
+   - **Integration Tests Result:** `npm run test:integration` passed **14/14** tests across 4 files (`appointments.integration.test.ts`: 3 passed including all 6 mandatory booking/concurrency scenarios + raw SQL constraint checks; `scheduling.integration.test.ts`: 4 passed; `auth.integration.test.ts`: 5 passed; `db.integration.test.ts`: 2 passed).
+3. **Remaining Blockers & Unverified Targets:**
+   - **Render Managed PostgreSQL Not Yet Verified:** CI verification used GitHub Actions' ephemeral `postgres:16-alpine` container; actual **Render Managed PostgreSQL** provisioning, `prisma migrate deploy`, and `CREATE EXTENSION IF NOT EXISTS btree_gist;` verification on Render remain pending.
+   - **Local PostgreSQL Unavailable on Dev Host:** Local `db:migrate:deploy` and `test:integration` remain unrun locally due to absence of local PostgreSQL/Docker.
 4. **Remaining Client Decisions for Milestones 5–6 (`UQ-04` resolved via `ADR-005`):**
    - **Milestones 5–6 (`UQ-06`, `UQ-07`, `UQ-10`–`UQ-12`):** Cross-doctor note visibility, patient summary visibility, notifications scope, AI summary structure, and legal/retention rules.
 
@@ -88,4 +89,4 @@
 
 ## 4. Next Planned Task
 
-Verify Milestones 1–4 migrations (`npm run db:migrate:deploy`) and `npm run test:integration` against live PostgreSQL (and confirm `btree_gist` on **Render Managed PostgreSQL**), then begin **Milestone 5: Frontend Foundation & Core Patient/Doctor Portals**.
+Upon authorization, begin **Milestone 5: Frontend Foundation & Core Patient/Doctor Portals** (and verify Render Managed PostgreSQL + `btree_gist` once cloud DB is provisioned).

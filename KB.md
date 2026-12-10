@@ -9,8 +9,8 @@
 
 **ClinicFlow** is a production-grade, single-clinic, multi-doctor appointment scheduling, daily queue management, and consultation documentation web application.
 
-- **Status:** Milestone 4 Implemented (Appointment Booking, Dual GiST Conflict Prevention, Lifecycle & Queue; Live PostgreSQL Integration Tests Pending DB Provisioning)
-- **Repository State:** Milestones 1–4 implemented (`apps/api`, `apps/web`, `packages/shared`, auth/RBAC/audit, doctor schedules/holidays/exceptions/blocks, live slot availability, appointment booking/cancellation/queue). Frontend booking/queue UI (`Milestone 5`), consultation notes, and AI features (`Milestone 6`) are not yet implemented.
+- **Status:** Milestone 4 Complete & CI-Verified on PostgreSQL 16 (Render Managed PostgreSQL Verification Pending)
+- **Repository State:** Milestones 1–4 implemented and pushed to `origin/main` (`SurajMahto006/ClinicFlow`); GitHub Actions CI (`postgres:16-alpine`) verified all 4 migrations, `btree_gist`, and 14/14 integration tests. Frontend booking/queue UI (`Milestone 5`), consultation notes, and AI features (`Milestone 6`) are not yet implemented.
 - **Primary Reference Rules:** See [`AGENTS.md`](./AGENTS.md) before every session.
 
 ---
@@ -101,7 +101,7 @@ Full specification: [`docs/requirements.md`](./docs/requirements.md)
 
 ## 8. Current Project Status
 
-- **Current Milestone:** Milestone 4 — Appointment Booking, Concurrency Control & Queue Lifecycle (Implemented; live PostgreSQL migrations & integration tests pending PostgreSQL provisioning)
+- **Current Milestone:** Milestone 4 — Appointment Booking, Concurrency Control & Queue Lifecycle (Complete & Verified in GitHub Actions CI)
 - **Completed Work:**
   - Milestone 0: Created `AGENTS.md`, `KB.md`, and complete `docs/` specification suite.
   - Milestone 1: Configured npm workspaces (`apps/api`, `apps/web`, `packages/shared`, `e2e`), strict TypeScript, ESLint, Express/Pino/Helmet/CORS/rate-limit/Zod backend foundation, Prisma PostgreSQL baseline, `/health` & `/ready`, React/Vite/Tailwind shell, and GitHub Actions CI.
@@ -110,10 +110,13 @@ Full specification: [`docs/requirements.md`](./docs/requirements.md)
   - Milestone 4: Implemented `appointments` Prisma model & migration (`btree_gist`, 30-min `CHECK`, `appointments_doctor_no_active_overlap`, `appointments_patient_no_active_overlap`, `appointments_doctor_slot_active_uq`); PostgreSQL `23P01` mapping to `409 SLOT_CONFLICT` / `PATIENT_APPOINTMENT_OVERLAP`; transactional booking revalidating all scheduling rules; `/api/v1/appointments` & `/api/v1/doctor/appointments` endpoints; resolved `UQ-04` (`ADR-005`: patient cancels `BOOKED` before start, doctor cancels `BOOKED`/`CHECKED_IN`); wired live `getActiveDoctorAppointmentIntervals` into availability (`availabilityStatus: "live"`); added active-appointment conflict checks to schedule/block/holiday mutations; and unit + PostgreSQL integration test suites.
 - **Verification Status:**
   - **Verified locally:** `prisma validate`, `npm run db:generate`, `npm run build`, `npm run typecheck`, `npm run lint`, and `npm test` (**59/59** unit & security tests across `shared`, `api`, `web`), plus compiled API smoke tests.
-  - **CI Workflow Audited (`.github/workflows/ci.yml`):** Configured with `postgres:16-alpine`, ordered `npm run db:migrate:deploy` across all 4 migrations, and `npm run test:integration` (`db.integration.test.ts`, `auth.integration.test.ts`, `scheduling.integration.test.ts`, `appointments.integration.test.ts`). **Not yet executed on GitHub Actions** (no commit/push authorized yet).
-  - **Not yet executed locally (blocked by missing local PostgreSQL/Docker):** `npm run db:migrate:deploy`, `npm run test:integration`, and live `CREATE EXTENSION IF NOT EXISTS btree_gist;` verification on Render Managed PostgreSQL.
+  - **Git & GitHub Actions CI Verified:**
+    - **Verified Commit:** `2a87194a42b46f7173623072066556e65892191c` (pushed to `origin/main` on `SurajMahto006/ClinicFlow`).
+    - **CI Run:** `https://github.com/SurajMahto006/ClinicFlow/actions/runs/48483017253` (`completed` / `success`).
+    - **Migrations & `btree_gist`:** `prisma migrate deploy` applied all 4 migrations in order (`20261210000000` through `20261210000003`) against CI `postgres:16-alpine`; `CREATE EXTENSION IF NOT EXISTS btree_gist;` and both GiST exclusion constraints succeeded and enforced overlaps in CI logs.
+    - **Integration Tests:** `npm run test:integration` passed **14/14** tests across 4 files (`appointments.integration.test.ts`: 3, `scheduling.integration.test.ts`: 4, `auth.integration.test.ts`: 5, `db.integration.test.ts`: 2).
 - **Pending Work & Blockers:**
-  - Execute Milestones 1–4 `db:migrate:deploy` and `test:integration` against live PostgreSQL (local/Docker or GitHub Actions CI) and verify `btree_gist` on Render Managed PostgreSQL.
+  - **Render Managed PostgreSQL Not Yet Verified:** CI verification ran against ephemeral `postgres:16-alpine`; live `prisma migrate deploy` and `CREATE EXTENSION IF NOT EXISTS btree_gist;` verification on the target **Render Managed PostgreSQL** instance remain pending until cloud infrastructure is provisioned.
   - Remaining client decisions (`UQ-06`, `UQ-07`, `UQ-10`–`UQ-12`) prior to Milestones 5–6.
 - **Key Unresolved Questions:** See [`docs/requirements.md`](./docs/requirements.md#5-unresolved-questions-missing-client-requirements--product-decisions) and [`docs/decisions.md`](./docs/decisions.md#3-pending-decisions-summary).
-- **Next Planned Task:** Verify live PostgreSQL migrations & integration tests (`db:migrate:deploy`, `test:integration`, `btree_gist`), then begin **Milestone 5: Frontend Foundation & Core Patient/Doctor Portals**.
+- **Next Planned Task:** Upon authorization, begin **Milestone 5: Frontend Foundation & Core Patient/Doctor Portals** (and verify Render Managed PostgreSQL + `btree_gist` once cloud DB is provisioned).
