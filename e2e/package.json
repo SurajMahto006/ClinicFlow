@@ -1,0 +1,7 @@
+{
+  "name": "@clinicflow/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End-to-end Playwright test suite for ClinicFlow (implemented in later milestones)",
+  "scripts": {}
+}

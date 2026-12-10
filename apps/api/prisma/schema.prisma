@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PATIENT
+  DOCTOR
+}
+
+enum AppointmentStatus {
+  BOOKED
+  CHECKED_IN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id                String           @id @default(uuid()) @db.Uuid
+  email             String           @unique @db.VarChar(254)
+  passwordHash      String           @map("password_hash") @db.Text
+  role              UserRole
+  isActive          Boolean          @default(true) @map("is_active")
+  emailVerifiedAt   DateTime?        @map("email_verified_at") @db.Timestamptz(6)
+  passwordChangedAt DateTime?        @map("password_changed_at") @db.Timestamptz(6)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  patientProfile        PatientProfile?
+  doctorProfile         DoctorProfile?
+  refreshSessions       RefreshSession[]
+  auditLogs             AuditLog[]
+  cancelledAppointments Appointment[]    @relation("AppointmentCancelledBy")
+
+  @@map("users")
+}
+
+model PatientProfile {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @map("user_id") @db.Uuid
+  fullName  String   @map("full_name") @db.VarChar(120)
+  phone     String?  @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@map("patient_profiles")
+}
+
+model DoctorProfile {
+  id                  String   @id @default(uuid()) @db.Uuid
+  userId              String   @unique @map("user_id") @db.Uuid
+  fullName            String   @map("full_name") @db.VarChar(120)
+  specialization      String   @db.VarChar(120)
+  qualifications      String?  @db.VarChar(255)
+  bio                 String?  @db.Text
+  isAcceptingBookings Boolean  @default(true) @map("is_accepting_bookings")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  weeklySchedules    DoctorWeeklySchedule[]
+  scheduleExceptions ScheduleException[]
+  holidays           Holiday[]
+  blockedSlots       BlockedSlot[]
+  appointments       Appointment[]
+
+  @@map("doctor_profiles")
+}
+
+model DoctorWeeklySchedule {
+  id           String   @id @default(uuid()) @db.Uuid
+  doctorId     String   @map("doctor_id") @db.Uuid
+  dayOfWeek    Int      @map("day_of_week") @db.SmallInt
+  startTimeIst DateTime @map("start_time_ist") @db.Time(0)
+  endTimeIst   DateTime @map("end_time_ist") @db.Time(0)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, dayOfWeek])
+  @@map("doctor_weekly_schedules")
+}
+
+model ScheduleException {
+  id               String    @id @default(uuid()) @db.Uuid
+  doctorId         String    @map("doctor_id") @db.Uuid
+  exceptionDateIst DateTime  @map("exception_date_ist") @db.Date
+  isAvailable      Boolean   @map("is_available")
+  startTimeIst     DateTime? @map("start_time_ist") @db.Time(0)
+  endTimeIst       DateTime? @map("end_time_ist") @db.Time(0)
+  reason           String?   @db.VarChar(255)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, exceptionDateIst])
+  @@map("schedule_exceptions")
+}
+
+model Holiday {
+  id             String   @id @default(uuid()) @db.Uuid
+  doctorId       String?  @map("doctor_id") @db.Uuid
+  holidayDateIst DateTime @map("holiday_date_ist") @db.Date
+  reason         String?  @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  doctor DoctorProfile? @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([holidayDateIst])
+  @@index([doctorId, holidayDateIst])
+  @@map("holidays")
+}
+
+model BlockedSlot {
+  id        String   @id @default(uuid()) @db.Uuid
+  doctorId  String   @map("doctor_id") @db.Uuid
+  startAt   DateTime @map("start_at") @db.Timestamptz(6)
+  endAt     DateTime @map("end_at") @db.Timestamptz(6)
+  reason    String?  @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, startAt, endAt])
+  @@map("blocked_slots")
+}
+
+model Appointment {
+  id                 String            @id @default(uuid()) @db.Uuid
+  patientId          String            @map("patient_id") @db.Uuid
+  doctorId           String            @map("doctor_id") @db.Uuid
+  slotStartAt        DateTime          @map("slot_start_at") @db.Timestamptz(6)
+  slotEndAt          DateTime          @map("slot_end_at") @db.Timestamptz(6)
+  status             AppointmentStatus @default(BOOKED)
+  checkedInAt        DateTime?         @map("checked_in_at") @db.Timestamptz(6)
+  startedAt          DateTime?         @map("started_at") @db.Timestamptz(6)
+  completedAt        DateTime?         @map("completed_at") @db.Timestamptz(6)
+  cancelledAt        DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  cancelledByUserId  String?           @map("cancelled_by_user_id") @db.Uuid
+  cancellationReason String?           @map("cancellation_reason") @db.VarChar(255)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  patient         PatientProfile @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor          DoctorProfile  @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  cancelledByUser User?          @relation("AppointmentCancelledBy", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+
+  @@index([doctorId, slotStartAt])
+  @@index([patientId, slotStartAt])
+  @@index([doctorId, status, slotStartAt])
+  @@map("appointments")
+}
+
+model RefreshSession {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  familyId     String    @map("family_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash") @db.Char(64)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  ipAddress    String?   @map("ip_address") @db.VarChar(45)
+  userAgent    String?   @map("user_agent") @db.VarChar(255)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([familyId, revokedAt])
+  @@index([expiresAt])
+  @@map("refresh_sessions")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  actorRole   String?  @map("actor_role") @db.VarChar(32)
+  action      String   @db.VarChar(64)
+  resourceType String  @map("resource_type") @db.VarChar(64)
+  resourceId  String?  @map("resource_id") @db.Uuid
+  metadataJson Json?   @map("metadata_json") @db.JsonB
+  ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  requestId   String?  @map("request_id") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actorUser User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}

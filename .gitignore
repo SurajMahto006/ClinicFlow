@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build artifacts
+dist/
+build/
+*.tsbuildinfo
+
+# Environment files & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Logs & runtime artifacts
+logs/
+*.log
+npm-debug.log*
+
+# Testing & coverage
+coverage/
+playwright-report/
+test-results/
+
+# Prisma generated artifacts (if output to generated dir)
+apps/api/src/generated/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

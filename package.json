@@ -1,0 +1,29 @@
+{
+  "name": "clinicflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ClinicFlow — Single-clinic, multi-doctor appointment and queue management application",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "e2e"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=@clinicflow/api run dev",
+    "dev:web": "npm --workspace=@clinicflow/web run dev",
+    "build": "npm --workspace=@clinicflow/shared run build && npm --workspace=@clinicflow/api run build && npm --workspace=@clinicflow/web run build",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "npm --workspace=@clinicflow/shared test && npm --workspace=@clinicflow/api test && npm --workspace=@clinicflow/web test",
+    "test:integration": "npm --workspace=@clinicflow/api run test:integration",
+    "db:generate": "npm --workspace=@clinicflow/api run db:generate",
+    "db:migrate": "npm --workspace=@clinicflow/api run db:migrate",
+    "db:migrate:deploy": "npm --workspace=@clinicflow/api run db:migrate:deploy"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "eslint": "^9.39.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.4"
+  }
+}
