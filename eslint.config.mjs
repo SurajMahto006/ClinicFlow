@@ -9,6 +9,7 @@ export default tseslint.config(
       '**/build/**',
       '**/coverage/**',
       'apps/api/prisma/migrations/**',
+      '.claude/**',
     ],
   },
   js.configs.recommended,

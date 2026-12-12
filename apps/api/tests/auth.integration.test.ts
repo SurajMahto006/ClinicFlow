@@ -291,13 +291,14 @@ describe('Milestone 2 Auth, RBAC, Session Security & PostgreSQL Integration', ()
   it('protects audit_logs from UPDATE and DELETE at the PostgreSQL trigger level', async () => {
     const app = buildTestApp();
 
-    await request(app)
+    const regRes = await request(app)
       .post('/api/v1/auth/register')
       .send({
         fullName: 'Audit Check',
         email: 'audit.check@example.invalid',
         password: 'StrongPassword123!',
       });
+    expect(regRes.status).toBe(201);
 
     await expect(
       prisma.$executeRawUnsafe('DELETE FROM "audit_logs";'),

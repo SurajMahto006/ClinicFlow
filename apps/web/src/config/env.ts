@@ -20,7 +20,7 @@ const apiBaseUrlSchema = z
   .transform((url) => url.replace(/\/+$/, ''));
 
 const webEnvSchema = z.object({
-  VITE_API_BASE_URL: apiBaseUrlSchema.default('http://localhost:4000'),
+  VITE_API_BASE_URL: apiBaseUrlSchema.default(''),
 });
 
 export type WebConfig = z.infer<typeof webEnvSchema>;

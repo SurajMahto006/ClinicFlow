@@ -55,10 +55,12 @@ ClinicFlow/
 ├── apps/
 │   ├── web/                     # React + Vite + TypeScript SPA (Vercel)
 │   │   ├── src/
-│   │   │   ├── app/             # Router, layouts, foundation page (features added in M5)
-│   │   │   ├── config/          # Zod-validated VITE_* env config
-│   │   │   └── lib/             # Typed API client & TanStack Query client
-│   │   └── tests/               # Unit tests (Vitest)
+│   │   │   ├── app/             # Router definitions & global providers
+│   │   │   ├── components/      # Reusable UI primitives, PortalLayout, StatusBadge, Dialogs
+│   │   │   ├── config/          # Zod-validated VITE_* env config (same-origin default '')
+│   │   │   ├── features/        # Domain modules: auth, patient, doctor
+│   │   │   └── lib/             # API client (CSRF + single-flight refresh), TanStack Query, IST timezone
+│   │   └── tests/               # Vitest + React Testing Library suites
 │   └── api/                     # Express + TypeScript + Prisma API (Render)
 │       ├── prisma/
 │       │   ├── schema.prisma
@@ -78,12 +80,12 @@ ClinicFlow/
 
 ## 3. Frontend Architecture (`apps/web`)
 
-- **Framework & Build:** React + TypeScript bundled with Vite.
-- **Styling & Accessibility:** Tailwind CSS + shadcn/ui (Radix-based accessible primitives) + Lucide React icons. All interactive flows must support keyboard navigation, visible focus states, WCAG-compliant contrast, and responsive layouts (mobile booking for patients, desktop/tablet daily queue for doctors).
-- **Routing:** React Router with protected route guards separated by role (`PATIENT`, `DOCTOR`, plus `ADMIN` if confirmed).
-- **Server State:** TanStack Query for caching, background revalidation, optimistic/invalidated cache updates after bookings, cancellations, and queue status transitions.
-- **Forms & Validation:** React Hook Form + Zod resolvers sharing validation expectations with backend error shapes.
-- **Timezone Handling:** Clinic operates strictly in `Asia/Kolkata`. The UI renders appointment dates/slots explicitly in `Asia/Kolkata` (labeling `IST` / `Asia/Kolkata`) rather than silently shifting to the user's browser timezone.
+- **Framework & Build:** React 19 + TypeScript bundled with Vite (`server.proxy` forwards `/api`, `/health`, `/ready` to `:4000` in development).
+- **Styling & Accessibility:** Tailwind CSS v4 (`@theme` tokens matching the Stitch healthcare SaaS design system: warm ivory `#F5F4EE`, crisp `#FFFFFF` panels, `#EFECE3` cream containers, `#161616` minimalist black pill navigation/CTAs, subtle healthcare blue `#1A4D8F`/`#E8F0FE` booking accents, `Red Hat Display` / `Instrument Sans` / `Red Hat Mono`), Radix Dialog/Slot primitives, and Lucide React icons. Supports keyboard navigation, visible focus states, WCAG-compliant contrast, mobile slide-over drawer navigation, and loading/empty/error/unauthorized states.
+- **Routing:** React Router (`appRoutes`) with `RequireRole` (`PATIENT` vs `DOCTOR`) and `PublicOnlyRoute` guards (`/login`, `/doctor/login`, `/register`, `/patient/*`, `/doctor/*`).
+- **Transport & Auth Security (`ADR-002`):** Same-origin `/api` requests with `credentials: 'include'`, `GET /api/v1/auth/csrf` token bootstrap (`X-CSRF-Token`), single-flight `POST /api/v1/auth/refresh` mutex across concurrent `401` responses, zero web-storage token persistence, and session-expiry notification.
+- **Server State & Forms:** TanStack Query (`patientKeys`, `doctorKeys`, `authKeys`) invalidating slots and appointments on booking/cancellation/transitions, paired with React Hook Form + `@clinicflow/shared` Zod resolvers.
+- **Timezone Handling:** Clinic operates strictly in `Asia/Kolkata`. `apps/web/src/lib/timezone.ts` computes calendar dates, 30-day horizon dates, 12-hour IST labels, and `+05:30` ISO timestamps explicitly in `Asia/Kolkata` independent of the user's browser timezone.
 
 ---
 
@@ -121,12 +123,13 @@ Each backend domain module (`auth`, `doctors`, `schedules`, `appointments`, `con
 
 ---
 
-## 6. AI Summary Integration Architecture
+## 6. AI Summary Integration Architecture *(Implemented in Milestone 6)*
 
-The AI subsystem is isolated behind a server-side interface (`ConsultationSummarizer`):
+The AI subsystem is isolated behind a server-side, provider-independent interface (`ConsultationSummarizer` in `apps/api/src/modules/ai-summary/aiSummary.service.ts`):
 
 ```typescript
 interface ConsultationSummarizer {
+  readonly providerName: string;
   summarize(input: {
     consultationNotes: string;
     appointmentContext?: { durationMinutes: number; visitDateIst: string };
@@ -134,9 +137,9 @@ interface ConsultationSummarizer {
 }
 ```
 
-### Design Invariants
-1. **Manual Trigger Only:** Invoked solely via an explicit doctor action on an authorized consultation.
-2. **Provider Independence:** Concrete providers (e.g., external LLM adapter or deterministic test stub) implement `ConsultationSummarizer`. No provider SDK leaks into routes or domain services.
-3. **Note Immutability on AI Failure:** Consultation notes are saved independently before/separate from AI calls. If the provider times out, rejects, or fails validation, the error is surfaced safely and the original notes remain untouched.
-4. **Non-Diagnostic Guardrails:** System prompts enforce strictly observational summarization of provided notes—explicitly forbidding diagnoses, prescriptions, medical advice, or fabrication of unrecorded facts.
-5. **Doctor Review Workflow:** Generated text is stored as a `DRAFT` AI summary requiring the doctor to review, optionally edit, and explicitly save/approve before marking the summary `REVIEWED`.
+### Design Invariants & Runtime Controls
+1. **Manual Trigger Only:** Invoked solely via an explicit authenticated doctor request (`POST /api/v1/doctor/appointments/:appointmentId/ai-summary/generate`) gated by `createAiSummaryRateLimitMiddleware` (`429 AI_RATE_LIMIT_EXCEEDED`).
+2. **Provider Independence:** Concrete providers (`MockConsultationSummarizer` default in Milestone 6, `DisabledConsultationSummarizer` when `AI_PROVIDER=disabled`, or a future approved external LLM adapter) implement `ConsultationSummarizer`. No provider SDK leaks into routes or domain services.
+3. **Timeout, Bounded Retry & Note Immutability on AI Failure:** Consultation notes are saved independently (`consultation_notes.raw_notes`) before AI calls. Requests run under a configurable timeout (`AI_REQUEST_TIMEOUT_MS`) with at most 1 retry for transient/timeout failures (never retrying safety, validation, or disabled errors). Failures persist `FAILED` metadata + `AI_SUMMARY_FAILED` audit logs, return `502 BAD_GATEWAY` or `503 SERVICE_UNAVAILABLE`, and leave `raw_notes` untouched.
+4. **Non-Diagnostic Guardrails & PII Minimization:** Prompts receive only `consultationNotes`, `durationMinutes`, and `visitDateIst` (`Asia/Kolkata`)—never patient names, emails, phones, or database IDs. Output validation rejects empty/oversized responses and blocks diagnostic or prescription patterns (`AiSafetyViolationError`).
+5. **Doctor Review Workflow:** Generated text is stored as `PENDING_REVIEW` and rendered in `ConsultationWorkspaceCard` (`AppointmentDetailsPage.tsx`) so the attending doctor must review, optionally edit, and explicitly approve (`PUT /ai-summary/review`) before marking it `REVIEWED` (locking subsequent AI regeneration).

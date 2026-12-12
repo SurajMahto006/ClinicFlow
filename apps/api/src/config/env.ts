@@ -77,9 +77,36 @@ const envSchema = z
       .default(604_800),
     COOKIE_DOMAIN: optionalCookieDomainSchema,
     COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    AI_PROVIDER: z.enum(['mock', 'disabled']).optional(),
+    AI_REQUEST_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .max(60_000)
+      .default(10_000),
+    AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
+    AI_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+  })
+  .superRefine((parsed, ctx) => {
+    if (parsed.NODE_ENV === 'production' && parsed.COOKIE_SECURE === 'false') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'COOKIE_SECURE must not be false when NODE_ENV is production',
+        path: ['COOKIE_SECURE'],
+      });
+    }
+    if (parsed.NODE_ENV === 'production' && parsed.AI_PROVIDER === 'mock') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'AI_PROVIDER must not be "mock" when NODE_ENV is production',
+        path: ['AI_PROVIDER'],
+      });
+    }
   })
   .transform((parsed) => ({
     ...parsed,
+    AI_PROVIDER:
+      parsed.AI_PROVIDER ?? (parsed.NODE_ENV === 'production' ? 'disabled' : 'mock'),
     COOKIE_SECURE:
       parsed.COOKIE_SECURE !== undefined
         ? parsed.COOKIE_SECURE === 'true'

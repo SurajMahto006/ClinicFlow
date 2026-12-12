@@ -62,13 +62,91 @@
 ## 3. Pending Decisions Summary
 
 | ID | Topic | Blocking Milestone |
-| :--- | :--- | :--- |
+|:--- | :--- | :--- |
 | **ADR-001** | Workspace layout (`apps/api` + `apps/web` + `packages/shared` + `e2e`) | **Accepted (Milestone 1)** |
 | **ADR-002** | Same-site `HttpOnly` cookies + rotating SHA-256 refresh + CSRF | **Accepted (Milestone 2)** |
 | **ADR-003** | Dual GiST exclusion constraints (`btree_gist`) on Render Managed PostgreSQL | **Approved in principle (live `btree_gist` verification pending)** |
 | **ADR-004** | Deterministic `Asia/Kolkata` (UTC+05:30) date/time helper (no heavy TZ library) | **Accepted (Milestone 3)** |
 | **ADR-005** | Patient & Doctor cancellation policy (`UQ-04` resolved, no `NO_SHOW`) | **Accepted (Milestone 4)** |
 | **UQ-06, UQ-07, UQ-10..UQ-12** | Remaining client/product questions in [`docs/requirements.md`](./requirements.md#5-unresolved-questions-missing-client-requirements--product-decisions) (`UQ-01`–`UQ-05`, `UQ-08`, `UQ-09` resolved) | Milestones 5–6 |
+
+---
+
+## 4. Milestone 6 Decisions — Consultation Notes & AI Summary Workflow
+
+### ADR-006: UQ-06 Doctor Clinical Access — Per-Doctor Scoping Default
+
+**Status:** Accepted (Engineering default, pending owner approval for expansion)
+
+**Decision:** A doctor can view, create, and edit consultation notes and AI summaries **only** for appointments assigned to them (`appointments.doctor_id` matches the authenticated doctor's `doctor_profiles.id`). Cross-doctor visibility of prior clinic notes is **not** implemented in Milestone 6.
+
+**Rationale:**
+- Aligns with AGENTS.md invariant: "Doctors may access only authorized schedules and clinical records assigned to them."
+- Safest default from a privacy and authorization standpoint.
+- Reversible: cross-doctor access can be added later with explicit owner approval and a new authorization model.
+
+**Owner approval required:** Any cross-doctor note/summary visibility (e.g., follow-up doctor viewing a prior doctor's notes).
+
+---
+
+### ADR-007: UQ-07 Patient Visibility — Doctor-Internal Only Default
+
+**Status:** Accepted (Engineering default, pending owner approval for expansion)
+
+**Decision:** Consultation notes and AI summaries are **doctor-internal only**. Patients cannot view, access, or retrieve consultation notes or AI summaries through any API endpoint in Milestone 6.
+
+**Rationale:**
+- Safest privacy default — clinical documentation remains strictly between care providers.
+- No patient-facing endpoints are created for notes or summaries.
+- Reversible: patient summary visibility can be added later with explicit owner approval, consent capture, and privacy review.
+
+**Owner approval required:** Any patient visibility of consultation summaries (e.g., in patient appointment history).
+
+---
+
+### ADR-008: UQ-10 Notifications — Out of Scope for v1
+
+**Status:** Accepted (Engineering default)
+
+**Decision:** No email/SMS notifications (booking confirmation, cancellation, reminders) are implemented in Milestone 6. The consultation notes and AI summary workflow operates entirely within the application.
+
+**Rationale:**
+- No external SMTP/transactional email provider is required, avoiding integration complexity and secret management.
+- Aligns with UQ-10 remaining unresolved — notifications are blocked pending client decision.
+
+**Owner approval required:** Adding any notification channel (email/SMS/push) would require external provider setup and explicit approval.
+
+---
+
+### ADR-009: UQ-11 AI Summary Format — Structured Sections Default
+
+**Status:** Accepted (Engineering default)
+
+**Decision:** AI consultation summaries follow a structured three-section format: **Chief Complaint / Discussion / Follow-up Plan**. The "reviewed" state is triggered when the doctor explicitly saves/approves the edited summary via `PUT /api/v1/doctor/appointments/:appointmentId/ai-summary/review`.
+
+**Rationale:**
+- Structured sections provide clear clinical utility while remaining simple to implement.
+- Manual doctor approval trigger satisfies AGENTS.md AI Safety invariant: "Doctors must review and edit AI-generated summaries before finalizing."
+- Reversible: prompt structure and section definitions can be refined later without schema changes.
+
+**Owner approval required:** None for the default structure; prompt refinement does not require approval unless clinical safety boundaries change.
+
+---
+
+### ADR-010: UQ-12 Compliance & Retention — India DPDP Default, No Hard Deletion
+
+**Status:** Accepted (Engineering default, pending owner approval for exact retention)
+
+**Decision:** Default jurisdiction is **India DPDP Act 2023** (clinic operates in `Asia/Kolkata`). Clinical records (`consultation_notes`, `ai_summaries`) and `audit_logs` are **never hard-deleted** — appointments use soft status transitions (`CANCELLED`), audit logs are immutable via PostgreSQL trigger, and clinical records are retained until an explicit retention policy is confirmed. Identifier minimization: structured patient PII (name, email, phone, database IDs) is omitted and `redactClinicalIdentifiers` scrubs obvious email/phone/ID patterns before AI summarization, though untagged identifiers inside free-text doctor notes remain a residual risk until NER/DPA review before external AI enablement.
+
+**Rationale:**
+- No hard deletion prevents accidental data loss and supports audit requirements.
+- Immutable audit logs satisfy AGENTS.md invariant.
+- Data minimization protects patient privacy during AI generation.
+- Reversible: retention periods can be finalized once UQ-12 is confirmed.
+
+**Owner approval required:** Exact retention periods, jurisdictional confirmation, patient consent capture, and DPA review before live clinical deployment.
+
 
 ---
 
@@ -85,4 +163,9 @@
 ### Milestone 2 Installed Dependencies
 - **`apps/api` (runtime):** `argon2` (Argon2id password hashing), `jose` (HS256 JWT access token signing/verification).
 
-*(Deferred to later milestones: `react-hook-form`, `lucide-react`, and `shadcn/ui` components in Milestone 5; AI provider SDK and `@playwright/test` in Milestones 6–7.)*
+### Milestone 5 & 5.1 Installed Dependencies
+- **`apps/web`:** `react-hook-form`, `@hookform/resolvers`, `lucide-react`, `clsx`, `tailwind-merge`, `@radix-ui/react-dialog`, `@radix-ui/react-slot`, `@testing-library/react`, `@testing-library/jest-dom`, `@testing-library/user-event`, `jsdom`.
+- **`e2e` (`@clinicflow/e2e`):** `@playwright/test`.
+
+### Milestone 6 Dependencies
+- Zero new packages installed: Milestone 6 implements `MockConsultationSummarizer` and `DisabledConsultationSummarizer` behind the server-side `ConsultationSummarizer` interface (`AI_PROVIDER=mock|disabled`); an external LLM SDK remains deferred until explicit owner approval of an AI vendor and DPA.

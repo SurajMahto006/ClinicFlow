@@ -23,9 +23,13 @@ async function startServer(): Promise<void> {
     logger.info({ port: config.PORT, env: config.NODE_ENV }, 'ClinicFlow API listening');
   });
 
+  // Render reverse proxy uses 60s idle timeouts; keep Node timeouts slightly higher to prevent 502 races.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
   let shuttingDown = false;
 
-  const shutdown = (signal: NodeJS.Signals): void => {
+  const shutdown = (signal: string, exitCode = 0): void => {
     if (shuttingDown) {
       return;
     }
@@ -46,7 +50,7 @@ async function startServer(): Promise<void> {
       try {
         await disconnectDatabase(prisma);
         logger.info('Database disconnected cleanly');
-        process.exit(closeErr ? 1 : 0);
+        process.exit(closeErr ? 1 : exitCode);
       } catch (dbErr) {
         logger.error({ err: dbErr }, 'Error disconnecting database');
         process.exit(1);
@@ -56,6 +60,14 @@ async function startServer(): Promise<void> {
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('unhandledRejection', (reason) => {
+    logger.error({ err: reason }, 'Unhandled promise rejection');
+    shutdown('unhandledRejection', 1);
+  });
+  process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'Uncaught exception');
+    shutdown('uncaughtException', 1);
+  });
 }
 
 startServer().catch((err: unknown) => {

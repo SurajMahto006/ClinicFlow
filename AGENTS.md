@@ -20,16 +20,23 @@ This document defines mandatory, permanent operating instructions for all AI cod
 4. **Minimal dependencies:** Never install unnecessary dependencies. Install only dependencies approved for the active milestone.
 5. **No invented requirements:** Never invent client requirements, clinical workflows, or unapproved product features. Separate **Confirmed Requirements**, **Engineering Assumptions**, and **Unresolved Questions** in documentation and design proposals.
 6. **Test integrity:** Never disable, skip, weaken, or mock away failing tests to hide failures.
-7. **Evidence-based verification:** Never claim a feature, build, migration, or test suite works without running verification and observing actual output after the final edit.
-8. **Explain decisions:** Clearly explain important engineering decisions, trade-offs, and risks in your summary and record them in `docs/decisions.md`.
-9. **Small, reviewable milestones:** Work in small, self-contained milestones. Do not jump ahead across milestones without approval.
-10. **Ask before high-impact actions:** Always ask for explicit owner confirmation before:
+7. **Evidence-based verification:** Never claim a feature, build, migration, or test suite works without having executed that check and observed actual output.
+8. **Lean verification workflow (development speed priority):**
+   - Run **targeted tests only** for changed files or features during active implementation.
+   - For ordinary changes, prefer running only the relevant `typecheck`, `lint`, or `build` check rather than automatically running all three every time.
+   - Do **not** run full unit, PostgreSQL integration, and Playwright E2E suites after every change; reserve full multi-suite verification for major milestones or pre-release checks (ideally once).
+   - Never re-run an already-passing test without a specific reason, and do not sink excessive time debugging flaky E2E runs when targeted verification confirms the implementation works—record any unresolved issues honestly.
+   - Record the **last successful full test run** and subsequent targeted changes in `docs/progress.md`.
+   - Prioritize implementing remaining work over repeated audits, while never sacrificing security, data integrity, or critical functionality.
+9. **Explain decisions:** Clearly explain important engineering decisions, trade-offs, and risks in your summary and record them in `docs/decisions.md`.
+10. **Small, reviewable milestones:** Work in small, self-contained milestones. Do not jump ahead across milestones without approval.
+11. **Ask before high-impact actions:** Always ask for explicit owner confirmation before:
     - Destructive file, Git, or database operations (e.g., `reset`, `drop`, force-push).
     - Provisioning or using paid services.
     - Connecting live external integrations (e.g., AI providers, email/SMS providers, managed cloud deployments).
     - Deploying to staging or production environments.
-11. **Keep documentation synchronized:** Update `KB.md` and the relevant `docs/*.md` files whenever approved decisions, schemas, API contracts, security controls, or implementation details change.
-12. **Synthetic data only:** Never use real patient data, real clinical records, or PII in development, seed scripts, fixtures, or automated tests.
+12. **Keep documentation synchronized:** Update `KB.md` and the relevant `docs/*.md` files whenever approved decisions, schemas, API contracts, security controls, or implementation details change.
+13. **Synthetic data only:** Never use real patient data, real clinical records, or PII in development, seed scripts, fixtures, or automated tests.
 
 ---
 

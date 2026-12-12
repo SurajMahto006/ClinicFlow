@@ -29,14 +29,14 @@ Primary threat vectors addressed:
 
 | Resource / Action | Patient | Doctor | Unauthenticated |
 | :--- | :--- | :--- | :--- |
-| Browse active doctors | Allowed (or Auth-only, TBD) | Allowed | Pending UQ |
-| View available slots | Allowed | Allowed | Denied |
-| Book appointment | Self only (`patientId` derived from JWT, never trusted from body) | Denied (unless UQ-02 adds front-desk) | Denied |
+| Browse active doctors | Allowed | Allowed | Allowed *(active public directory only, zero PHI)* |
+| View available slots | Allowed | Allowed | Denied (`401` protected) |
+| Book appointment | Self only (`patientId` derived from JWT, never trusted from body) | Denied (V1 roles: `PATIENT`, `DOCTOR`) | Denied |
 | View appointment / cancel | Own appointments only | Assigned appointments only | Denied |
 | Manage doctor schedule / blocks | Denied | Own schedule only | Denied |
 | View daily queue / update status | Denied | Own appointments only | Denied |
-| Read/write consultation notes | Denied *(pending UQ-07 for summary view)* | Assigned doctor only *(pending UQ-06)* | Denied |
-| Trigger/review AI summary | Denied | Assigned doctor only | Denied |
+| Read/write consultation notes | Denied *(per ADR-007 pending owner review)* | Assigned doctor only *(per ADR-006)* | Denied |
+| Trigger/review AI summary | Denied | Assigned doctor only (`AI_RATE_LIMIT_MAX` enforced) | Denied |
 
 **Critical Rule:** Actor identity (`userId`, `role`, `patientId`/`doctorId`) is always derived from verified JWT claims on the server—never accepted from request payloads.
 
@@ -44,14 +44,15 @@ Primary threat vectors addressed:
 
 ## 4. Transport, Input, & Infrastructure Controls
 
-- **Security Headers:** `Helmet` configured with strict defaults (HSTS in production, `X-Content-Type-Options: nosniff`, `X-Frame-Options` / CSP).
-- **CORS:** Strict origin allowlist matching the deployed Vercel frontend origin (`CORS_ORIGIN`). Wildcard `*` with credentials is forbidden.
-- **Input Validation:** Every request body, query string, and route parameter validated via **Zod** before reaching domain services. Unknown fields stripped (`strict()` or explicit schemas).
+- **Security Headers & Cache Isolation:** Backend `Helmet` enforces `defaultSrc: 'none'`, `frameAncestors: 'none'`, `noSniff`, `Referrer-Policy: no-referrer`, and production HSTS; `/api/v1/*` explicitly sends `Cache-Control: no-store, no-cache, must-revalidate, private` (`Pragma: no-cache`, `Expires: 0`) so clinical and auth responses are never cached. Frontend [`apps/web/vercel.json`](../apps/web/vercel.json) enforces HSTS, `X-Frame-Options: DENY`, `nosniff`, `Permissions-Policy`, and strict CSP.
+- **CORS:** Strict origin allowlist matching the deployed Vercel frontend origin (`CORS_ORIGIN`). Wildcard `*` with credentials is forbidden; production config rejects `COOKIE_SECURE=false` when `NODE_ENV=production`.
+- **Input Validation:** Every request body, query string, and route parameter validated via **Zod** (`.strict()` + bounded strings/arrays) before reaching domain services alongside a `64kb` Express JSON body limit.
 - **SQL Injection Defense:** All database queries parameterized via Prisma ORM; any custom SQL in migrations or queries uses parameterized bindings exclusively.
 - **Rate Limiting:** Tiered `express-rate-limit` limits:
-  - Baseline API rate limit per IP.
-  - Strict limit on auth endpoints (`/auth/login`, `/auth/register`).
-  - Strict limit on AI summary generation (`/ai-summary/generate`) to prevent cost/compute abuse.
+  - Baseline API rate limit per IP (`RATE_LIMIT_MAX`).
+  - Strict limit on auth endpoints (`/auth/*`, `AUTH_RATE_LIMIT_MAX`).
+  - Strict per-doctor-user limit on AI summary generation (`/ai-summary/generate`, `AI_RATE_LIMIT_MAX`, keyed by `user:<userId>` when authenticated) to prevent shared-NAT doctor interference and cost abuse.
+- **Dependency Audit Snapshot (`npm audit`):** Production dependencies report `1` high-severity transitive Zod advisory (`zod <4.6.6` `GHSA-mrhx-c7xc-m3w5` requiring SemVer major Zod v4, mitigated by `64kb` JSON cap and bounded schemas); Prisma CLI (`@prisma/config`/`deepmerge-ts`/`effect`) and Vitest dev dependencies (`vitest`/`tinypool`) carry dev/CLI advisories not shipped in production HTTP bundles.
 
 ---
 
@@ -69,12 +70,12 @@ Primary threat vectors addressed:
 
 ## 6. AI Privacy & Clinical Safety Controls
 
-1. **Manual Invocation:** Only an authenticated doctor assigned to the consultation may trigger AI summarization.
-2. **Strict Prompt Boundaries:** Server-side prompt explicitly forbids diagnosing conditions, recommending medications/treatments, or extrapolating unrecorded facts.
-3. **Mandatory Doctor Review:** AI output is labeled `PENDING_REVIEW` until the doctor reviews, edits as needed, and saves an approved summary.
-4. **Failure Isolation:** Consultation notes are persisted independently; AI timeouts, rate limits, or upstream errors cannot alter or delete consultation notes.
-5. **Provider-Independent Interface & Data Minimization:** Send only minimal de-identified consultation note text required for summarization—never send patient names, emails, phone numbers, DOBs, or database IDs to external AI APIs.
-6. **External Integration Gate:** No real external AI provider may be wired without explicit owner approval and data-processing/privacy verification.
+1. **Manual Invocation:** Only an authenticated doctor assigned to the consultation (`IN_PROGRESS` or `COMPLETED`) may trigger AI summarization (`POST /ai-summary/generate`, protected by CSRF + `createAiSummaryRateLimitMiddleware` returning `429 AI_RATE_LIMIT_EXCEEDED`).
+2. **Strict Prompt & Output Guardrails:** Server-side `ConsultationSummarizer` rules and `validateGeneratedSummaryText` explicitly block outputs stating diagnoses or prescriptions/dosages (`AiSafetyViolationError` → `502 BAD_GATEWAY`), empty/oversized outputs, or extrapolating unrecorded facts.
+3. **Mandatory Doctor Review:** AI output is labeled `PENDING_REVIEW` until the doctor reviews, edits as needed, and saves an approved summary (`REVIEWED`, locking subsequent regeneration).
+4. **Failure Isolation:** Consultation notes are persisted independently; AI timeouts (`AI_REQUEST_TIMEOUT_MS`, bounded 1 transient retry → `503 SERVICE_UNAVAILABLE`), disabled provider (`503`), rate limits, or upstream validation errors preserve `consultation_notes.raw_notes` completely untouched.
+5. **Data Minimization & Identifier Scrubbing (`redactClinicalIdentifiers`):** Database patient identifiers (`fullName`, `email`, `phone`, `patientId`) are never included in summarizer inputs, and obvious contact/ID patterns (emails, `10+`-digit phone/national IDs, labeled `Patient Name:` / `MRN:` / `Aadhaar:` / `UHID:` lines) are scrubbed deterministically before `ConsultationSummarizer.summarize(...)` is called (`raw_notes` in PostgreSQL stays untouched). **Residual Risk:** Unstructured clinical prose written by a doctor may still contain untagged personal names or contextual identifiers, so deterministic scrubbing does not guarantee zero-PII certification without dedicated NER and vendor DPA governance.
+6. **External Integration Gate:** Production defaults to `AI_PROVIDER=disabled` (and rejects `AI_PROVIDER=mock` when `NODE_ENV=production`). No real external AI provider may be wired without explicit owner approval, DPDP compliance check, and zero-training DPA verification.
 
 ---
 

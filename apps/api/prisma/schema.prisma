@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum UserRole {
@@ -18,6 +19,12 @@ enum AppointmentStatus {
   IN_PROGRESS
   COMPLETED
   CANCELLED
+}
+
+enum ReviewStatus {
+  PENDING_REVIEW
+  REVIEWED
+  FAILED
 }
 
 model User {
@@ -50,6 +57,7 @@ model PatientProfile {
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   appointments Appointment[]
+  consultationNotes ConsultationNote[]
 
   @@map("patient_profiles")
 }
@@ -72,6 +80,9 @@ model DoctorProfile {
   holidays           Holiday[]
   blockedSlots       BlockedSlot[]
   appointments       Appointment[]
+  consultationNotes  ConsultationNote[]
+  aiSummaries        AiSummary[] @relation("AiSummaryRequestedBy")
+  reviewedAiSummaries AiSummary[] @relation("AiSummaryReviewedBy")
 
   @@map("doctor_profiles")
 }
@@ -156,6 +167,7 @@ model Appointment {
   patient         PatientProfile @relation(fields: [patientId], references: [id], onDelete: Restrict)
   doctor          DoctorProfile  @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   cancelledByUser User?          @relation("AppointmentCancelledBy", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  consultationNote ConsultationNote? @relation()
 
   @@index([doctorId, slotStartAt])
   @@index([patientId, slotStartAt])
@@ -201,4 +213,50 @@ model AuditLog {
   @@index([actorUserId, createdAt])
   @@index([action, createdAt])
   @@map("audit_logs")
+}
+
+model ConsultationNote {
+  id            String   @id @default(uuid()) @db.Uuid
+  appointmentId String   @map("appointment_id") @db.Uuid
+  doctorId      String   @map("doctor_id") @db.Uuid
+  patientId     String   @map("patient_id") @db.Uuid
+  rawNotes      String   @map("raw_notes") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+  doctor      DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  patient     PatientProfile @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  aiSummary AiSummary?
+
+  @@unique([appointmentId])
+  @@index([doctorId])
+  @@index([patientId])
+  @@map("consultation_notes")
+}
+
+model AiSummary {
+  id                 String     @id @default(uuid()) @db.Uuid
+  consultationNoteId String     @map("consultation_note_id") @db.Uuid
+  generatedSummary   String?    @map("generated_summary") @db.Text
+  editedSummary      String?    @map("edited_summary") @db.Text
+  reviewStatus       ReviewStatus @default(PENDING_REVIEW) @map("review_status")
+  providerName       String?    @map("provider_name") @db.VarChar(100)
+  modelIdentifier    String?    @map("model_identifier") @db.VarChar(200)
+  requestedByDoctorId String    @map("requested_by_doctor_id") @db.Uuid
+  reviewedByDoctorId  String?   @map("reviewed_by_doctor_id") @db.Uuid
+  reviewedAt         DateTime?  @map("reviewed_at") @db.Timestamptz(6)
+  failureReason      String?    @map("failure_reason") @db.Text
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  consultationNote ConsultationNote @relation(fields: [consultationNoteId], references: [id], onDelete: Restrict)
+  requestedByDoctor DoctorProfile @relation("AiSummaryRequestedBy", fields: [requestedByDoctorId], references: [id], onDelete: Restrict)
+  reviewedByDoctor  DoctorProfile? @relation("AiSummaryReviewedBy", fields: [reviewedByDoctorId], references: [id], onDelete: SetNull)
+
+  @@unique([consultationNoteId])
+  @@index([reviewStatus])
+  @@index([requestedByDoctorId])
+  @@map("ai_summaries")
 }

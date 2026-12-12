@@ -35,3 +35,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Design reference archive (keep locally excluded from Git)
+stitch_*.zip

@@ -114,11 +114,11 @@ Invalid transitions (e.g., `BOOKED` → `COMPLETED` directly, or modifying a `CA
 
 ---
 
-## 8. Consultation Notes & AI Summary Endpoints
+## 8. Consultation Notes & AI Summary Endpoints *(Implemented in Milestone 6)*
 
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/doctor/appointments/:appointmentId/consultation` | `DOCTOR` (assigned) | Retrieve consultation notes and AI summary state for an appointment. |
-| `PUT` | `/api/v1/doctor/appointments/:appointmentId/notes` | `DOCTOR` (assigned) | Create or update doctor's raw consultation notes. |
-| `POST` | `/api/v1/doctor/appointments/:appointmentId/ai-summary/generate` | `DOCTOR` (assigned, rate-limited) | Manually trigger server-side AI summary generation from saved consultation notes. Original notes remain untouched if AI fails (`502`/`503`). |
-| `PUT` | `/api/v1/doctor/appointments/:appointmentId/ai-summary/review` | `DOCTOR` (assigned) | Save doctor-edited summary text and mark summary as `REVIEWED`. |
+| `GET` | `/api/v1/doctor/appointments/:appointmentId/consultation` | `DOCTOR` (assigned) | Retrieve consultation notes and AI summary state (`consultationNote`, `aiSummary`, `appointmentStatus`) for an assigned appointment. |
+| `PUT` | `/api/v1/doctor/appointments/:appointmentId/notes` | `DOCTOR` (assigned) + CSRF | Create (`201 Created`) or update (`200 OK`) doctor's raw consultation notes (`IN_PROGRESS` or `COMPLETED` appointments only; returns `409 INVALID_APPOINTMENT_STATUS` otherwise). Audited via `CONSULTATION_NOTE_CREATED` / `CONSULTATION_NOTE_UPDATED` without logging clinical text. |
+| `POST` | `/api/v1/doctor/appointments/:appointmentId/ai-summary/generate` | `DOCTOR` (assigned, user-scoped rate limit) + CSRF | Manually trigger server-side AI summary generation (`PENDING_REVIEW`) from saved consultation notes. Rejects missing notes (`404`), already reviewed summaries (`409 ALREADY_REVIEWED`), or excessive rate (`429 AI_RATE_LIMIT_EXCEEDED`). Records sanitized failure (`502 AI_PROVIDER_ERROR` / `503 AI_PROVIDER_UNAVAILABLE`) while keeping `rawNotes` untouched. |
+| `PUT` | `/api/v1/doctor/appointments/:appointmentId/ai-summary/review` | `DOCTOR` (assigned) + CSRF | Save doctor-edited summary text (`editedSummary`) and mark summary as `REVIEWED` (`reviewedAt`, `reviewedByDoctorId`), rejecting failed drafts (`409 SUMMARY_FAILED`) or re-edits (`409 ALREADY_REVIEWED`). |

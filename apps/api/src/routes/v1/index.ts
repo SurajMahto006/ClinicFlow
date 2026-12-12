@@ -3,7 +3,15 @@ import { Router, type RequestHandler } from 'express';
 import { APPOINTMENT_DURATION_MINUTES, CLINIC_TIMEZONE } from '@clinicflow/shared';
 import type { AppConfig } from '../../config/env.js';
 import { createAuthenticateMiddleware } from '../../middleware/auth.js';
-import { createAuthRateLimitMiddleware } from '../../middleware/security.js';
+import {
+  createAiSummaryRateLimitMiddleware,
+  createAuthRateLimitMiddleware,
+} from '../../middleware/security.js';
+import {
+  DisabledConsultationSummarizer,
+  MockConsultationSummarizer,
+  type ConsultationSummarizer,
+} from '../../modules/ai-summary/aiSummary.service.js';
 import { getActiveDoctorAppointmentIntervals } from '../../modules/appointments/appointment.service.js';
 import type { OccupiedIntervalLookup } from '../../modules/scheduling/availability.service.js';
 import { createAppointmentsRouter } from './appointments.js';
@@ -16,6 +24,8 @@ export interface CreateV1RouterDeps {
   prisma: PrismaClient;
   config: AppConfig;
   authRateLimiter?: RequestHandler;
+  aiRateLimiter?: RequestHandler;
+  summarizer?: ConsultationSummarizer;
   occupiedIntervalLookup?: OccupiedIntervalLookup;
   nowProvider?: () => Date;
 }
@@ -25,6 +35,13 @@ export function createV1Router(deps: CreateV1RouterDeps): Router {
   const authenticate = createAuthenticateMiddleware(deps.prisma, deps.config);
   const authRateLimiter =
     deps.authRateLimiter ?? createAuthRateLimitMiddleware(deps.config);
+  const aiRateLimiter =
+    deps.aiRateLimiter ?? createAiSummaryRateLimitMiddleware(deps.config);
+  const summarizer =
+    deps.summarizer ??
+    (deps.config.AI_PROVIDER === 'disabled'
+      ? new DisabledConsultationSummarizer()
+      : new MockConsultationSummarizer());
   const occupiedIntervalLookup =
     deps.occupiedIntervalLookup ?? getActiveDoctorAppointmentIntervals(deps.prisma);
 
@@ -81,6 +98,9 @@ export function createV1Router(deps: CreateV1RouterDeps): Router {
     createDoctorAppointmentsRouter({
       prisma: deps.prisma,
       authenticate,
+      summarizer,
+      aiRateLimiter,
+      aiTimeoutMs: deps.config.AI_REQUEST_TIMEOUT_MS,
       nowProvider: deps.nowProvider,
     }),
   );

@@ -57,7 +57,7 @@ describe('PostgreSQL database readiness integration', () => {
       const isConnected = await checkDatabaseConnection(unreachablePrisma, 500);
       expect(isConnected).toBe(false);
     } finally {
-      await disconnectDatabase(unreachablePrisma);
+      await disconnectDatabase(unreachablePrisma).catch(() => undefined);
     }
   });
 });

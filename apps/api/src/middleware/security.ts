@@ -84,3 +84,36 @@ export function createAuthRateLimitMiddleware(
     },
   });
 }
+
+export function noStoreApiMiddleware(
+  _req: Request,
+  res: Response,
+  next: () => void,
+): void {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+}
+
+export function createAiSummaryRateLimitMiddleware(
+  config: Pick<AppConfig, 'AI_RATE_LIMIT_WINDOW_MS' | 'AI_RATE_LIMIT_MAX'>,
+): RequestHandler {
+  return rateLimit({
+    windowMs: config.AI_RATE_LIMIT_WINDOW_MS,
+    limit: config.AI_RATE_LIMIT_MAX,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req: Request) =>
+      req.auth?.userId ? `user:${req.auth.userId}` : (req.ip ?? 'unknown'),
+    handler: (req: Request, res: Response) => {
+      res.status(429).json(
+        buildErrorEnvelope({
+          code: 'AI_RATE_LIMIT_EXCEEDED',
+          message: 'Too many AI summary requests. Please try again later.',
+          requestId: req.requestId ?? 'unknown',
+        }),
+      );
+    },
+  });
+}

@@ -238,14 +238,39 @@ describe('ClinicFlow API foundation & security middleware', () => {
     const doctorQueueRes = await request(app).get('/api/v1/doctor/appointments');
     expect(doctorQueueRes.status).toBe(401);
 
+    const consultationRes = await request(app).get(
+      '/api/v1/doctor/appointments/11111111-1111-1111-1111-111111111111/consultation',
+    );
+    expect(consultationRes.status).toBe(401);
+
+    const notesRes = await request(app).put(
+      '/api/v1/doctor/appointments/11111111-1111-1111-1111-111111111111/notes',
+    );
+    expect(notesRes.status).toBe(401);
+
+    const aiGenRes = await request(app).post(
+      '/api/v1/doctor/appointments/11111111-1111-1111-1111-111111111111/ai-summary/generate',
+    );
+    expect(aiGenRes.status).toBe(401);
+
+    const aiReviewRes = await request(app).put(
+      '/api/v1/doctor/appointments/11111111-1111-1111-1111-111111111111/ai-summary/review',
+    );
+    expect(aiReviewRes.status).toBe(401);
+
     const badDoctorIdRes = await request(app).get('/api/v1/doctors/not-a-uuid');
     expect(badDoctorIdRes.status).toBe(400);
     expect(badDoctorIdRes.body.error.code).toBe('BAD_REQUEST');
   });
 
   it('enforces auth-specific rate limiting and global rate limiting while exempting /health', async () => {
+    const config = createTestConfig({
+      RATE_LIMIT_MAX: '50',
+      AUTH_RATE_LIMIT_MAX: '2',
+      AI_RATE_LIMIT_MAX: '2',
+    });
     const app = createApp({
-      config: createTestConfig({ RATE_LIMIT_MAX: '50', AUTH_RATE_LIMIT_MAX: '2' }),
+      config,
       logger: pino({ level: 'silent' }),
       prisma: dummyPrisma,
       checkDatabaseReadiness: async () => true,
@@ -259,6 +284,137 @@ describe('ClinicFlow API foundation & security middleware', () => {
 
     const healthRes = await request(app).get('/health');
     expect(healthRes.status).toBe(200);
+  });
+
+  it('enforces AI summary rate limiting for authenticated doctors while blocking anonymous calls with 401', async () => {
+    const { signAccessToken } = await import('../src/lib/jwt.js');
+    const { ACCESS_COOKIE_NAME } = await import('../src/lib/cookies.js');
+
+    const config = createTestConfig({
+      RATE_LIMIT_MAX: '50',
+      AI_RATE_LIMIT_MAX: '2',
+    });
+    const doctorAuthPrisma = {
+      ...dummyPrisma,
+      user: {
+        findUnique: async () => ({
+          id: 'doc-user-1',
+          role: 'DOCTOR',
+          isActive: true,
+          patientProfile: null,
+          doctorProfile: { id: 'doc-profile-1' },
+        }),
+      },
+      refreshSession: {
+        findFirst: async () => ({ id: 'session-1' }),
+      },
+      consultationNote: {
+        findUnique: async () => null,
+      },
+      appointment: {
+        findUnique: async () => null,
+      },
+    } as unknown as PrismaClient;
+
+    const app = createApp({
+      config,
+      logger: pino({ level: 'silent' }),
+      prisma: doctorAuthPrisma,
+      checkDatabaseReadiness: async () => true,
+    });
+
+    const token = await signAccessToken(
+      { userId: 'doc-user-1', role: 'DOCTOR', sessionFamilyId: 'fam-1' },
+      config,
+    );
+    const aiPath =
+      '/api/v1/doctor/appointments/11111111-1111-1111-1111-111111111111/ai-summary/generate';
+
+    const first = await request(app)
+      .post(aiPath)
+      .set('Cookie', [`${ACCESS_COOKIE_NAME}=${token}`, 'cf_csrf=csrf-token-1'])
+      .set(CSRF_HEADER_NAME, 'csrf-token-1');
+    expect(first.status).toBe(404);
+
+    const second = await request(app)
+      .post(aiPath)
+      .set('Cookie', [`${ACCESS_COOKIE_NAME}=${token}`, 'cf_csrf=csrf-token-1'])
+      .set(CSRF_HEADER_NAME, 'csrf-token-1');
+    expect(second.status).toBe(404);
+
+    const aiLimited = await request(app)
+      .post(aiPath)
+      .set('Cookie', [`${ACCESS_COOKIE_NAME}=${token}`, 'cf_csrf=csrf-token-1'])
+      .set(CSRF_HEADER_NAME, 'csrf-token-1');
+    expect(aiLimited.status).toBe(429);
+    expect(aiLimited.body.error.code).toBe('AI_RATE_LIMIT_EXCEEDED');
+
+    // Second doctor on the same IP uses their own user-scoped AI rate-limit bucket
+    const doctorBAuthPrisma = {
+      ...doctorAuthPrisma,
+      user: {
+        findUnique: async () => ({
+          id: 'doc-user-2',
+          role: 'DOCTOR',
+          isActive: true,
+          patientProfile: null,
+          doctorProfile: { id: 'doc-profile-2' },
+        }),
+      },
+    } as unknown as PrismaClient;
+    const appDocB = createApp({
+      config,
+      logger: pino({ level: 'silent' }),
+      prisma: doctorBAuthPrisma,
+      checkDatabaseReadiness: async () => true,
+    });
+    const tokenDocB = await signAccessToken(
+      { userId: 'doc-user-2', role: 'DOCTOR', sessionFamilyId: 'fam-2' },
+      config,
+    );
+    const docBAttempt = await request(appDocB)
+      .post(aiPath)
+      .set('Cookie', [`${ACCESS_COOKIE_NAME}=${tokenDocB}`, 'cf_csrf=csrf-token-2'])
+      .set(CSRF_HEADER_NAME, 'csrf-token-2');
+    expect(docBAttempt.status).toBe(404);
+  });
+
+  it('sets no-store cache headers on /api/v1 responses, blocks Origin: null, and maps Prisma P1001 to 503', async () => {
+    const { Prisma } = await import('@prisma/client');
+    const failingDbPrisma = {
+      ...dummyPrisma,
+      doctorProfile: {
+        findMany: async () => {
+          throw new Prisma.PrismaClientKnownRequestError(
+            'Can not reach database server at secret-db-host:5432',
+            { code: 'P1001', clientVersion: '6.19.3' },
+          );
+        },
+      },
+    } as unknown as PrismaClient;
+
+    const app = createApp({
+      config: createTestConfig(),
+      logger: pino({ level: 'silent' }),
+      prisma: failingDbPrisma,
+      checkDatabaseReadiness: async () => false,
+    });
+
+    const csrfRes = await request(app).get('/api/v1/auth/csrf');
+    expect(csrfRes.status).toBe(200);
+    expect(csrfRes.headers['cache-control']).toContain('no-store');
+    expect(csrfRes.headers.pragma).toBe('no-cache');
+
+    const nullOriginRes = await request(app)
+      .post('/api/v1/auth/login')
+      .set('Origin', 'null')
+      .send({ email: 'test@example.com', password: 'password123' });
+    expect(nullOriginRes.status).toBe(403);
+
+    const dbOutageRes = await request(app).get('/api/v1/doctors');
+    expect(dbOutageRes.status).toBe(503);
+    expect(dbOutageRes.body.error.code).toBe('DATABASE_UNAVAILABLE');
+    expect(JSON.stringify(dbOutageRes.body)).not.toContain('secret-db-host');
   });
 
   it('redacts sensitive fields in Pino logs and formats operational AppErrors', () => {
@@ -283,6 +439,8 @@ describe('ClinicFlow API foundation & security middleware', () => {
       payload: {
         password: 'plain-password',
         rawNotes: 'Confidential patient notes',
+        generatedSummary: 'Confidential AI draft text',
+        editedSummary: 'Confidential reviewed summary',
         databaseUrl: 'postgresql://user:pass@host/db',
       },
     });
@@ -292,6 +450,8 @@ describe('ClinicFlow API foundation & security middleware', () => {
     expect(output).not.toContain('sid=123');
     expect(output).not.toContain('plain-password');
     expect(output).not.toContain('Confidential patient notes');
+    expect(output).not.toContain('Confidential AI draft text');
+    expect(output).not.toContain('Confidential reviewed summary');
     expect(output).not.toContain('postgresql://user:pass@host/db');
 
     const conflict = new ConflictError('Slot taken');

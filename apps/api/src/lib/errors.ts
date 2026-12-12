@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import type { ApiErrorEnvelope } from '@clinicflow/shared';
 
@@ -59,6 +60,21 @@ export class UnprocessableEntityError extends AppError {
   }
 }
 
+export class ServiceUnavailableError extends AppError {
+  constructor(
+    message = 'Service temporarily unavailable',
+    code = 'SERVICE_UNAVAILABLE',
+  ) {
+    super({ statusCode: 503, code, message });
+  }
+}
+
+export class BadGatewayError extends AppError {
+  constructor(message = 'Upstream provider error', code = 'BAD_GATEWAY') {
+    super({ statusCode: 502, code, message });
+  }
+}
+
 export function buildErrorEnvelope(options: {
   code: string;
   message: string;
@@ -111,6 +127,24 @@ export function errorHandler(
       buildErrorEnvelope({
         code: 'INVALID_JSON',
         message: 'Malformed JSON request body.',
+        requestId,
+      }),
+    );
+    return;
+  }
+
+  // Mask transient database connectivity/pool timeouts as 503 without leaking credentials or hosts
+  const TRANSIENT_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+  if (
+    err instanceof Prisma.PrismaClientInitializationError ||
+    (err instanceof Prisma.PrismaClientKnownRequestError &&
+      TRANSIENT_PRISMA_CODES.has(err.code))
+  ) {
+    req.log?.error({ err, requestId }, 'Database connectivity unavailable');
+    res.status(503).json(
+      buildErrorEnvelope({
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Database service is temporarily unavailable. Please try again shortly.',
         requestId,
       }),
     );

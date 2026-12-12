@@ -28,6 +28,23 @@ describe('API environment validation', () => {
 
     const prodConfig = parseEnv({ ...validEnv, NODE_ENV: 'production' });
     expect(prodConfig.COOKIE_SECURE).toBe(true);
+    expect(prodConfig.AI_PROVIDER).toBe('disabled');
+
+    expect(() =>
+      parseEnv({
+        ...validEnv,
+        NODE_ENV: 'production',
+        COOKIE_SECURE: 'false',
+      }),
+    ).toThrow(/COOKIE_SECURE must not be false when NODE_ENV is production/);
+
+    expect(() =>
+      parseEnv({
+        ...validEnv,
+        NODE_ENV: 'production',
+        AI_PROVIDER: 'mock',
+      }),
+    ).toThrow(/AI_PROVIDER must not be "mock" when NODE_ENV is production/);
   });
 
   it('rejects non-PostgreSQL database URLs such as SQLite', () => {

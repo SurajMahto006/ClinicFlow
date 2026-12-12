@@ -9,6 +9,16 @@ import {
   listDoctorQueue,
   updateDoctorAppointmentStatus,
 } from '../../modules/appointments/appointment.service.js';
+import {
+  generateAiSummary,
+  MockConsultationSummarizer,
+  reviewAiSummary,
+  type ConsultationSummarizer,
+} from '../../modules/ai-summary/aiSummary.service.js';
+import {
+  getConsultationNote,
+  saveConsultationNote,
+} from '../../modules/consultations/consultation.service.js';
 import type { RequestMetadata } from '../../modules/auth/auth.service.js';
 
 const uuidParamSchema = z.string().uuid('Invalid appointment ID format');
@@ -32,6 +42,9 @@ function parseAppointmentId(raw: string | undefined): string {
 export interface CreateDoctorAppointmentsRouterDeps {
   prisma: PrismaClient;
   authenticate: RequestHandler;
+  summarizer?: ConsultationSummarizer;
+  aiRateLimiter?: RequestHandler;
+  aiTimeoutMs?: number;
   nowProvider?: () => Date;
 }
 
@@ -39,6 +52,9 @@ export function createDoctorAppointmentsRouter(
   deps: CreateDoctorAppointmentsRouterDeps,
 ): Router {
   const router = Router();
+  const summarizer = deps.summarizer ?? new MockConsultationSummarizer();
+  const aiRateLimiter: RequestHandler =
+    deps.aiRateLimiter ?? ((_req, _res, next) => next());
   router.use(deps.authenticate, requireRole('DOCTOR'));
 
   router.get('/', async (req, res, next) => {
@@ -116,6 +132,96 @@ export function createDoctorAppointmentsRouter(
     '/:appointmentId/complete',
     requireCsrfToken,
     makeTransitionHandler('COMPLETED'),
+  );
+
+  router.get('/:appointmentId/consultation', async (req, res, next) => {
+    try {
+      if (!req.auth) {
+        throw new UnauthorizedError('Authentication required.');
+      }
+      const appointmentId = parseAppointmentId(req.params.appointmentId);
+      const consultation = await getConsultationNote(
+        deps.prisma,
+        req.auth,
+        appointmentId,
+      );
+      res.status(200).json(consultation);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put('/:appointmentId/notes', requireCsrfToken, async (req, res, next) => {
+    try {
+      if (!req.auth) {
+        throw new UnauthorizedError('Authentication required.');
+      }
+      const appointmentId = parseAppointmentId(req.params.appointmentId);
+      const { created, consultation } = await saveConsultationNote(
+        deps.prisma,
+        req.auth,
+        appointmentId,
+        req.body,
+        extractRequestMeta(req),
+        deps.nowProvider,
+      );
+      res.status(created ? 201 : 200).json(consultation);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post(
+    '/:appointmentId/ai-summary/generate',
+    requireCsrfToken,
+    aiRateLimiter,
+    async (req, res, next) => {
+      try {
+        if (!req.auth) {
+          throw new UnauthorizedError('Authentication required.');
+        }
+        const appointmentId = parseAppointmentId(req.params.appointmentId);
+        const consultation = await generateAiSummary(
+          deps.prisma,
+          summarizer,
+          req.auth,
+          appointmentId,
+          req.body,
+          extractRequestMeta(req),
+          {
+            timeoutMs: deps.aiTimeoutMs,
+            nowProvider: deps.nowProvider,
+          },
+        );
+        res.status(200).json(consultation);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.put(
+    '/:appointmentId/ai-summary/review',
+    requireCsrfToken,
+    async (req, res, next) => {
+      try {
+        if (!req.auth) {
+          throw new UnauthorizedError('Authentication required.');
+        }
+        const appointmentId = parseAppointmentId(req.params.appointmentId);
+        const consultation = await reviewAiSummary(
+          deps.prisma,
+          req.auth,
+          appointmentId,
+          req.body,
+          extractRequestMeta(req),
+          deps.nowProvider,
+        );
+        res.status(200).json(consultation);
+      } catch (error) {
+        next(error);
+      }
+    },
   );
 
   return router;

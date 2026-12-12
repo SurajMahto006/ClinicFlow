@@ -1,7 +1,7 @@
 # Database Design — ClinicFlow
 
 > **Database Engine:** Managed PostgreSQL
-> **ORM:** Prisma ORM (with raw SQL in Prisma migrations for PostgreSQL-specific constraints that Prisma schema syntax cannot express natively)
+> **ORM:** Prisma ORM (`url = env("DATABASE_URL")` for pooled runtime queries; `directUrl = env("DIRECT_URL")` for direct non-pooled migrations; raw SQL in Prisma migrations for PostgreSQL-specific constraints)
 > **Timestamp Standard:** All date-time instants MUST be stored as PostgreSQL `TIMESTAMPTZ`.
 
 ---
@@ -12,6 +12,7 @@
 2. **Explicit Timezones:** `TIMESTAMPTZ` stores exact UTC instants. Clinic-local dates (`YYYY-MM-DD`) and local times (`HH:MM`) for recurring weekly schedules and holidays are anchored to `Asia/Kolkata`.
 3. **Separation of Clinical Artifacts:** Raw doctor consultation notes and AI-generated summaries live in separate tables/records so AI failures or edits never overwrite or corrupt original clinical notes.
 4. **Immutable Audit Trail:** Security-relevant and clinical-access actions write append-only records to `audit_logs`.
+5. **Connection Pooling vs. Direct Migrations:** Application runtime (`PrismaClient` via `DATABASE_URL`) uses the pooled connection endpoint (e.g., Neon `-pooler` / PgBouncer) for query concurrency, while Prisma schema migrations (`DIRECT_URL`) connect directly to PostgreSQL so migration advisory locks succeed without PgBouncer interference.
 
 ---
 
@@ -158,33 +159,33 @@ users (1) ── (0..*) audit_logs
    - **Cancellation Slot Release:** When an appointment transitions to `CANCELLED`, it drops out of the `WHERE (status <> 'CANCELLED')` predicate on both constraints, immediately releasing the time interval for both the doctor and the patient while preserving appointment history.
 
 #### Booking Transaction Pattern
-1. Begin PostgreSQL transaction (`READ COMMITTED` or `SERIALIZABLE` as needed; `EXCLUDE USING gist` handles concurrent doctor and patient overlap inserts safely even under `READ COMMITTED`).
-2. Lock/verify doctor profile (`is_accepting_bookings = true`) and validate slot falls inside clinic hours, doctor schedule/exceptions, and does not overlap holidays or `blocked_slots` (using `SELECT ... FOR UPDATE` on relevant doctor/block rows or `SERIALIZABLE` isolation to prevent block-vs-book races).
+1. Begin PostgreSQL transaction (`READ COMMITTED` with `30s` interactive timeout; `EXCLUDE USING gist` handles concurrent doctor and patient overlap inserts safely even under `READ COMMITTED`).
+2. Acquire a `SELECT ... FOR SHARE` row lock on `doctor_profiles` (`is_accepting_bookings = true`) and validate slot falls inside clinic hours, doctor schedule/exceptions, and does not overlap holidays or `blocked_slots`. (`FOR SHARE` allows multiple patients' concurrent bookings to proceed in parallel without artificial serialization lock timeouts, while still serializing safely against `SELECT ... FOR UPDATE` locks taken by schedule/block/holiday mutations.)
 3. Insert `appointments` row with `status = 'BOOKED'`.
 4. Catch PostgreSQL constraint violations (`23P01` exclusion violation, `23505` unique violation) and map by constraint name:
    - `appointments_patient_no_active_overlap` → HTTP `409 Conflict` (`PATIENT_APPOINTMENT_OVERLAP`)
    - `appointments_doctor_no_active_overlap` / doctor slot unique index → HTTP `409 Conflict` (`SLOT_CONFLICT`)
 
-### 3.4 Consultation Notes & AI Summaries
+### 3.4 Consultation Notes & AI Summaries *(Implemented in Milestone 6)*
 - **`consultation_notes`**:
   - `id` (UUID, PK)
   - `appointment_id` (UUID, FK → `appointments.id`, UNIQUE)
   - `doctor_id` (UUID, FK → `doctor_profiles.id`)
   - `patient_id` (UUID, FK → `patient_profiles.id`)
-  - `raw_notes` (TEXT, NOT NULL)
+  - `raw_notes` (TEXT, NOT NULL; enforced non-blank via PostgreSQL `CHECK` constraint `consultation_notes_raw_notes_not_blank_check`)
   - `created_at` (`TIMESTAMPTZ`), `updated_at` (`TIMESTAMPTZ`)
 - **`ai_summaries`**:
   - `id` (UUID, PK)
-  - `consultation_note_id` (UUID, FK → `consultation_notes.id`, UNIQUE or versioned)
-  - `generated_summary` (TEXT, nullable until generation succeeds)
+  - `consultation_note_id` (UUID, FK → `consultation_notes.id`, UNIQUE)
+  - `generated_summary` (TEXT, nullable; cleared if a regeneration attempt fails, while `consultation_notes.raw_notes` remains untouched)
   - `edited_summary` (TEXT, nullable until doctor edits/reviews)
-  - `review_status` (ENUM: `PENDING_REVIEW`, `REVIEWED`, `FAILED`)
+  - `review_status` (ENUM `ReviewStatus`: `PENDING_REVIEW`, `REVIEWED`, `FAILED`)
   - `provider_name` (TEXT)
-  - `model_identifier` (TEXT)
+  - `model_identifier` (TEXT, nullable on failure)
   - `requested_by_doctor_id` (UUID, FK → `doctor_profiles.id`)
   - `reviewed_by_doctor_id` (UUID, FK → `doctor_profiles.id`, nullable)
   - `reviewed_at` (`TIMESTAMPTZ`, nullable)
-  - `failure_reason` (TEXT, nullable — sanitized internal code/message, no raw secrets)
+  - `failure_reason` (TEXT, nullable — sanitized message, no raw secrets or clinical text)
   - `created_at` (`TIMESTAMPTZ`), `updated_at` (`TIMESTAMPTZ`)
 
 ### 3.5 `audit_logs` *(Implemented in Milestone 2)*

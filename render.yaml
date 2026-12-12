@@ -1,0 +1,53 @@
+# ClinicFlow Render Web Service Blueprint (Staging / Production Template — Do Not Deploy Without Owner Approval)
+# Set all sync:false secrets securely in the Render Dashboard. Use separate databases & services for staging vs production.
+services:
+  - type: web
+    name: clinicflow-api
+    runtime: node
+    plan: starter
+    # --include=dev ensures TypeScript and Prisma CLI install during build even when NODE_ENV=production
+    buildCommand: npm ci --include=dev && npm run db:generate && npm --workspace=@clinicflow/shared run build && npm --workspace=@clinicflow/api run build
+    preDeployCommand: npm --workspace=@clinicflow/api run db:migrate:deploy
+    startCommand: npm --workspace=@clinicflow/api run start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TRUST_PROXY
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: JWT_SIGNING_SECRET
+        generateValue: true
+      - key: JWT_ISSUER
+        value: clinicflow-api
+      - key: JWT_AUDIENCE
+        value: clinicflow-web
+      - key: JWT_ACCESS_TTL_SECONDS
+        value: "900"
+      - key: JWT_REFRESH_TTL_SECONDS
+        value: "604800"
+      - key: RATE_LIMIT_WINDOW_MS
+        value: "900000"
+      - key: RATE_LIMIT_MAX
+        value: "100"
+      - key: AUTH_RATE_LIMIT_WINDOW_MS
+        value: "900000"
+      - key: AUTH_RATE_LIMIT_MAX
+        value: "15"
+      - key: AI_PROVIDER
+        value: disabled
+      - key: AI_REQUEST_TIMEOUT_MS
+        value: "10000"
+      - key: AI_RATE_LIMIT_WINDOW_MS
+        value: "900000"
+      - key: AI_RATE_LIMIT_MAX
+        value: "30"

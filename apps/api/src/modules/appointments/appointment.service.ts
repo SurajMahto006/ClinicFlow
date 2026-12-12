@@ -255,8 +255,9 @@ export async function bookAppointment(
   let created: AppointmentWithRelations;
   try {
     created = await prisma.$transaction(async (tx) => {
-      // Lock doctor profile row to serialize against concurrent schedule/block edits
-      await tx.$queryRaw`SELECT id FROM "doctor_profiles" WHERE id = ${input.doctorId}::uuid FOR UPDATE`;
+      // Acquire a shared row lock on doctor_profiles so schedule/block FOR UPDATE edits serialize cleanly
+      // without blocking concurrent bookings for different slots or preventing GiST 23P01 races.
+      await tx.$queryRaw`SELECT id FROM "doctor_profiles" WHERE id = ${input.doctorId}::uuid FOR SHARE`;
 
       const doctor = await tx.doctorProfile.findFirst({
         where: {

@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 
-const DEFAULT_READINESS_TIMEOUT_MS = 2_000;
+const DEFAULT_READINESS_TIMEOUT_MS = 5_000;
 
 export function createPrismaClient(databaseUrl: string): PrismaClient {
   return new PrismaClient({
@@ -8,6 +8,10 @@ export function createPrismaClient(databaseUrl: string): PrismaClient {
       db: {
         url: databaseUrl,
       },
+    },
+    transactionOptions: {
+      maxWait: 10_000,
+      timeout: 30_000,
     },
   });
 }
@@ -17,9 +21,11 @@ export async function checkDatabaseConnection(
   timeoutMs = DEFAULT_READINESS_TIMEOUT_MS,
 ): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const queryPromise = prisma.$queryRaw`SELECT 1`;
+  // Prevent late driver rejections from surfacing as unhandled rejections if timeout wins the race
+  void queryPromise.catch(() => undefined);
 
   try {
-    const queryPromise = prisma.$queryRaw`SELECT 1`;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         reject(new Error('Database readiness check timed out'));
