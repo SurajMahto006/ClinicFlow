@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://CHANGE_ME_RENDER_SERVICE.onrender.com/api/:path*"
+      "destination": "https://clinicflow-staging-api.onrender.com/api/:path*"
     },
     {
       "source": "/((?!api/).*)",
