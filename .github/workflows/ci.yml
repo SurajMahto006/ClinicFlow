@@ -63,6 +63,8 @@ jobs:
         run: npm test
 
       - name: Apply Prisma migrations to PostgreSQL
+        env:
+          DIRECT_URL: postgresql://clinicflow_ci:clinicflow_ci_password@localhost:5432/clinicflow_ci?schema=public
         run: npm run db:migrate:deploy
 
       - name: Run PostgreSQL integration tests
