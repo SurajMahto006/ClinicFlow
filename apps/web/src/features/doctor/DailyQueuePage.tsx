@@ -29,7 +29,8 @@ import {
 
 export function DailyQueuePage(): React.ReactElement {
   const queryClient = useQueryClient();
-  const [dateIst, setDateIst] = React.useState<string>(() => getTodayIstDateString());
+  const todayIst = React.useMemo(() => getTodayIstDateString(), []);
+  const [dateIst, setDateIst] = React.useState<string>(todayIst);
   const [statusFilter, setStatusFilter] = React.useState<AppointmentStatus | ''>('');
   const [searchTerm, setSearchTerm] = React.useState('');
   const [page, setPage] = React.useState(1);
@@ -138,24 +139,41 @@ export function DailyQueuePage(): React.ReactElement {
           </h1>
           <span className="px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant text-on-surface font-mono text-mono-sm tabular-nums">
             {allAppointments.length} {allAppointments.length === 1 ? 'visit' : 'visits'} •{' '}
-            {dateIst ? formatIstDate(dateIst) : 'All dates'}
+            {formatIstDate(dateIst)}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2">
-            <span className="sr-only">Queue date (IST)</span>
-            <Input
-              type="date"
-              aria-label="Queue date"
-              value={dateIst}
-              onChange={(event) => {
-                setDateIst(event.target.value);
-                setPage(1);
-              }}
-              className="w-auto font-mono text-mono-sm rounded-full py-2"
-            />
-          </label>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-2">
+              <span className="sr-only">Queue date (IST)</span>
+              <Input
+                type="date"
+                required
+                aria-label="Queue date"
+                value={dateIst}
+                onChange={(event) => {
+                  const nextDate = event.target.value || todayIst;
+                  setDateIst(nextDate);
+                  setPage(1);
+                }}
+                className="w-auto font-mono text-mono-sm rounded-full py-2"
+              />
+            </label>
+            {dateIst !== todayIst ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setDateIst(todayIst);
+                  setPage(1);
+                }}
+              >
+                Today
+              </Button>
+            ) : null}
+          </div>
 
           <Select
             aria-label="Filter queue status"

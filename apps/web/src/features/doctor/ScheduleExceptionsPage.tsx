@@ -12,7 +12,9 @@ import {
   CLINIC_BOUNDARY_TIMES,
   formatIstDate,
   formatIstTime12h,
-  getTodayIstDateString,
+  getFirstOpenIstDateString,
+  getIstDayOfWeek,
+  timeStringToMinutes,
 } from '../../lib/timezone';
 import {
   deleteScheduleExceptionRequest,
@@ -24,7 +26,7 @@ import {
 export function ScheduleExceptionsPage(): React.ReactElement {
   const queryClient = useQueryClient();
   const [exceptionDateIst, setExceptionDateIst] = React.useState<string>(() =>
-    getTodayIstDateString(),
+    getFirstOpenIstDateString(),
   );
   const [isAvailable, setIsAvailable] = React.useState<boolean>(true);
   const [startTimeIst, setStartTimeIst] = React.useState<string>('09:00');
@@ -85,16 +87,33 @@ export function ScheduleExceptionsPage(): React.ReactElement {
     event.preventDefault();
     setFeedback(null);
 
+    const normalizedDate = exceptionDateIst.trim();
+    if (!normalizedDate) {
+      setFeedback({
+        tone: 'error',
+        message: 'Please select a valid calendar date in Asia/Kolkata.',
+      });
+      return;
+    }
+
+    if (getIstDayOfWeek(normalizedDate) === 0) {
+      setFeedback({
+        tone: 'error',
+        message: 'Clinic is closed on Sundays. Please select Monday through Saturday.',
+      });
+      return;
+    }
+
     const payload = isAvailable
       ? {
-          exceptionDateIst,
+          exceptionDateIst: normalizedDate,
           isAvailable: true,
           startTimeIst,
           endTimeIst,
           reason: reason.trim() || undefined,
         }
       : {
-          exceptionDateIst,
+          exceptionDateIst: normalizedDate,
           isAvailable: false,
           reason: reason.trim() || undefined,
         };
@@ -155,7 +174,18 @@ export function ScheduleExceptionsPage(): React.ReactElement {
                   <Select
                     id="exc-start"
                     value={startTimeIst}
-                    onChange={(event) => setStartTimeIst(event.target.value)}
+                    onChange={(event) => {
+                      const nextStart = event.target.value;
+                      setStartTimeIst(nextStart);
+                      if (timeStringToMinutes(endTimeIst) <= timeStringToMinutes(nextStart)) {
+                        const nextValidEnd = CLINIC_BOUNDARY_TIMES.find(
+                          (time) => timeStringToMinutes(time) > timeStringToMinutes(nextStart),
+                        );
+                        if (nextValidEnd) {
+                          setEndTimeIst(nextValidEnd);
+                        }
+                      }
+                    }}
                     className="font-mono text-mono-md"
                   >
                     {CLINIC_BOUNDARY_TIMES.slice(0, -1).map((time) => (
@@ -173,11 +203,13 @@ export function ScheduleExceptionsPage(): React.ReactElement {
                     onChange={(event) => setEndTimeIst(event.target.value)}
                     className="font-mono text-mono-md"
                   >
-                    {CLINIC_BOUNDARY_TIMES.slice(1).map((time) => (
-                      <option key={time} value={time}>
-                        {formatIstTime12h(time)}
-                      </option>
-                    ))}
+                    {CLINIC_BOUNDARY_TIMES.slice(1)
+                      .filter((time) => timeStringToMinutes(time) > timeStringToMinutes(startTimeIst))
+                      .map((time) => (
+                        <option key={time} value={time}>
+                          {formatIstTime12h(time)}
+                        </option>
+                      ))}
                   </Select>
                 </div>
               </div>

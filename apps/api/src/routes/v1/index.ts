@@ -52,6 +52,7 @@ export function createV1Router(deps: CreateV1RouterDeps): Router {
       status: 'ok',
       clinicTimezone: CLINIC_TIMEZONE,
       appointmentDurationMinutes: APPOINTMENT_DURATION_MINUTES,
+      aiEnabled: deps.config.AI_PROVIDER !== 'disabled',
     });
   });
 

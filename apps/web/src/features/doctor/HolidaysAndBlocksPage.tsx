@@ -15,6 +15,7 @@ import {
   formatIstTime12h,
   getTodayIstDateString,
   istDateTimeToIso,
+  timeStringToMinutes,
 } from '../../lib/timezone';
 import {
   createBlockedSlotRequest,
@@ -116,8 +117,17 @@ export function HolidaysAndBlocksPage(): React.ReactElement {
     event.preventDefault();
     setFeedback(null);
 
+    const normalizedDate = holidayDateIst.trim();
+    if (!normalizedDate) {
+      setFeedback({
+        tone: 'error',
+        message: 'Please select a valid holiday date.',
+      });
+      return;
+    }
+
     const parsed = createHolidaySchema.safeParse({
-      holidayDateIst,
+      holidayDateIst: normalizedDate,
       reason: holidayReason.trim() || undefined,
     });
     if (!parsed.success) {
@@ -135,9 +145,26 @@ export function HolidaysAndBlocksPage(): React.ReactElement {
     event.preventDefault();
     setFeedback(null);
 
+    const normalizedDate = blockDateIst.trim();
+    if (!normalizedDate) {
+      setFeedback({
+        tone: 'error',
+        message: 'Please select a valid date for the blocked period.',
+      });
+      return;
+    }
+
+    if (timeStringToMinutes(blockEndTime) <= timeStringToMinutes(blockStartTime)) {
+      setFeedback({
+        tone: 'error',
+        message: 'End time must be later than start time.',
+      });
+      return;
+    }
+
     const parsed = createBlockedSlotSchema.safeParse({
-      startAt: istDateTimeToIso(blockDateIst, blockStartTime),
-      endAt: istDateTimeToIso(blockDateIst, blockEndTime),
+      startAt: istDateTimeToIso(normalizedDate, blockStartTime),
+      endAt: istDateTimeToIso(normalizedDate, blockEndTime),
       reason: blockReason.trim() || undefined,
     });
     if (!parsed.success) {
@@ -221,7 +248,18 @@ export function HolidaysAndBlocksPage(): React.ReactElement {
                   <Select
                     id="blk-start"
                     value={blockStartTime}
-                    onChange={(event) => setBlockStartTime(event.target.value)}
+                    onChange={(event) => {
+                      const nextStart = event.target.value;
+                      setBlockStartTime(nextStart);
+                      if (timeStringToMinutes(blockEndTime) <= timeStringToMinutes(nextStart)) {
+                        const nextValidEnd = CLINIC_BOUNDARY_TIMES.find(
+                          (time) => timeStringToMinutes(time) > timeStringToMinutes(nextStart),
+                        );
+                        if (nextValidEnd) {
+                          setBlockEndTime(nextValidEnd);
+                        }
+                      }
+                    }}
                     className="font-mono text-mono-md"
                   >
                     {CLINIC_BOUNDARY_TIMES.slice(0, -1).map((time) => (
@@ -239,11 +277,15 @@ export function HolidaysAndBlocksPage(): React.ReactElement {
                     onChange={(event) => setBlockEndTime(event.target.value)}
                     className="font-mono text-mono-md"
                   >
-                    {CLINIC_BOUNDARY_TIMES.slice(1).map((time) => (
-                      <option key={time} value={time}>
-                        {formatIstTime12h(time)}
-                      </option>
-                    ))}
+                    {CLINIC_BOUNDARY_TIMES.slice(1)
+                      .filter(
+                        (time) => timeStringToMinutes(time) > timeStringToMinutes(blockStartTime),
+                      )
+                      .map((time) => (
+                        <option key={time} value={time}>
+                          {formatIstTime12h(time)}
+                        </option>
+                      ))}
                   </Select>
                 </div>
               </div>

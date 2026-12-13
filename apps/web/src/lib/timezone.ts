@@ -66,6 +66,11 @@ export function getTodayIstDateString(now: Date = new Date()): string {
   return formatter.format(now);
 }
 
+export function getFirstOpenIstDateString(now: Date = new Date()): string {
+  const today = getTodayIstDateString(now);
+  return getIstDayOfWeek(today) === 0 ? addDaysToIstDate(today, 1) : today;
+}
+
 export function addDaysToIstDate(dateIst: string, days: number): string {
   const { year, month, day } = parseIstDateParts(dateIst);
   const utc = new Date(Date.UTC(year, month - 1, day + days));

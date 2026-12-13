@@ -65,7 +65,21 @@ export function PatientDashboardPage(): React.ReactElement {
               <Skeleton className="h-16 w-full" />
             </>
           ) : upcomingQuery.isError ? (
-            <Alert tone="error">Unable to load upcoming appointments.</Alert>
+            <Alert tone="error">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>Unable to load upcoming appointments.</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void upcomingQuery.refetch();
+                  }}
+                >
+                  Retry
+                </Button>
+              </div>
+            </Alert>
           ) : upcomingAppointments.length === 0 ? (
             <p className="text-body-sm text-on-surface-variant py-2">
               No upcoming appointments scheduled.
@@ -74,9 +88,10 @@ export function PatientDashboardPage(): React.ReactElement {
             upcomingAppointments.slice(0, 3).map((appt) => {
               const docName = appt.doctor?.fullName ?? 'Clinic Physician';
               return (
-                <div
+                <Link
                   key={appt.id}
-                  className="p-3 rounded-[12px] bg-surface border border-outline-variant flex items-center justify-between gap-3"
+                  to="/patient/appointments"
+                  className="p-3 rounded-[12px] bg-surface border border-outline-variant flex items-center justify-between gap-3 hover:bg-surface-container-low transition-colors duration-120 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Avatar name={docName} size="md" />
@@ -90,7 +105,7 @@ export function PatientDashboardPage(): React.ReactElement {
                     </div>
                   </div>
                   <StatusBadge status={appt.status} size="sm" />
-                </div>
+                </Link>
               );
             })
           )}
@@ -101,7 +116,21 @@ export function PatientDashboardPage(): React.ReactElement {
           {historyQuery.isLoading ? (
             <Skeleton className="h-14 w-full" />
           ) : historyQuery.isError ? (
-            <Alert tone="error">Unable to load appointment history.</Alert>
+            <Alert tone="error">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>Unable to load appointment history.</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void historyQuery.refetch();
+                  }}
+                >
+                  Retry
+                </Button>
+              </div>
+            </Alert>
           ) : recentHistory.length === 0 ? (
             <p className="text-body-sm text-on-surface-variant py-1">
               No past consultations yet.
@@ -110,9 +139,10 @@ export function PatientDashboardPage(): React.ReactElement {
             recentHistory.map((appt) => {
               const docName = appt.doctor?.fullName ?? 'Clinic Physician';
               return (
-                <div
+                <Link
                   key={appt.id}
-                  className="p-3 rounded-[12px] bg-surface/70 border border-outline-variant flex items-center justify-between gap-3"
+                  to="/patient/appointments?scope=history"
+                  className="p-3 rounded-[12px] bg-surface/70 border border-outline-variant flex items-center justify-between gap-3 hover:bg-surface-container-low transition-colors duration-120 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Avatar name={docName} size="md" />
@@ -126,7 +156,7 @@ export function PatientDashboardPage(): React.ReactElement {
                     </div>
                   </div>
                   <StatusBadge status={appt.status} size="sm" />
-                </div>
+                </Link>
               );
             })
           )}

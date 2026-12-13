@@ -2,7 +2,7 @@ import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { changePasswordSchema } from '@clinicflow/shared';
 import { useMutation } from '@tanstack/react-query';
-import { KeyRound, LogOut, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Avatar } from '../../components/clinic/Avatar';
@@ -27,6 +27,9 @@ type ChangePasswordFormValues = z.infer<typeof changePasswordFormSchema>;
 
 export function ProfilePage(): React.ReactElement {
   const { user, signOut, isSigningOut, completePasswordChange } = useAuth();
+  const [showCurrentPassword, setShowCurrentPassword] = React.useState(false);
+  const [showNewPassword, setShowNewPassword] = React.useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = React.useState(false);
 
   const {
     register,
@@ -151,39 +154,104 @@ export function ProfilePage(): React.ReactElement {
         >
           <div className="flex flex-col gap-1.5 sm:col-span-2">
             <Label htmlFor="current-password">Current password</Label>
-            <Input
-              id="current-password"
-              type="password"
-              autoComplete="current-password"
-              hasError={Boolean(errors.currentPassword)}
-              {...register('currentPassword')}
+            <div className="relative flex items-center">
+              <Input
+                id="current-password"
+                type={showCurrentPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                className="pr-11"
+                hasError={Boolean(errors.currentPassword)}
+                aria-describedby={
+                  errors.currentPassword ? 'current-password-error' : undefined
+                }
+                {...register('currentPassword')}
+              />
+              <button
+                type="button"
+                aria-label={
+                  showCurrentPassword ? 'Hide current password' : 'Show current password'
+                }
+                onClick={() => setShowCurrentPassword((prev) => !prev)}
+                className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-[8px] text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+              >
+                {showCurrentPassword ? (
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            <FieldError
+              id="current-password-error"
+              message={errors.currentPassword?.message}
             />
-            <FieldError message={errors.currentPassword?.message} />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="new-password">New password</Label>
-            <Input
-              id="new-password"
-              type="password"
-              autoComplete="new-password"
-              placeholder="At least 8 characters"
-              hasError={Boolean(errors.newPassword)}
-              {...register('newPassword')}
-            />
-            <FieldError message={errors.newPassword?.message} />
+            <div className="relative flex items-center">
+              <Input
+                id="new-password"
+                type={showNewPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="At least 10 characters"
+                className="pr-11"
+                hasError={Boolean(errors.newPassword)}
+                aria-describedby={errors.newPassword ? 'new-password-error' : undefined}
+                {...register('newPassword')}
+              />
+              <button
+                type="button"
+                aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                onClick={() => setShowNewPassword((prev) => !prev)}
+                className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-[8px] text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+              >
+                {showNewPassword ? (
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            <FieldError id="new-password-error" message={errors.newPassword?.message} />
           </div>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="confirm-new-password">Confirm new password</Label>
-            <Input
-              id="confirm-new-password"
-              type="password"
-              autoComplete="new-password"
-              hasError={Boolean(errors.confirmNewPassword)}
-              {...register('confirmNewPassword')}
+            <div className="relative flex items-center">
+              <Input
+                id="confirm-new-password"
+                type={showConfirmPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="Re-enter your new password"
+                className="pr-11"
+                hasError={Boolean(errors.confirmNewPassword)}
+                aria-describedby={
+                  errors.confirmNewPassword ? 'confirm-new-password-error' : undefined
+                }
+                {...register('confirmNewPassword')}
+              />
+              <button
+                type="button"
+                aria-label={
+                  showConfirmPassword
+                    ? 'Hide confirm new password'
+                    : 'Show confirm new password'
+                }
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-[8px] text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+              >
+                {showConfirmPassword ? (
+                  <EyeOff className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            <FieldError
+              id="confirm-new-password-error"
+              message={errors.confirmNewPassword?.message}
             />
-            <FieldError message={errors.confirmNewPassword?.message} />
           </div>
 
           <div className="sm:col-span-2 flex justify-end pt-1">

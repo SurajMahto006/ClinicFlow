@@ -30,6 +30,7 @@ import { formatInstantInIst } from '../../lib/timezone';
 import {
   doctorKeys,
   generateAiSummaryRequest,
+  getApiV1Metadata,
   getAppointmentConsultation,
   reviewAiSummaryRequest,
   saveConsultationNotesRequest,
@@ -37,8 +38,10 @@ import {
 
 function ReviewStatusPill({
   status,
+  aiDisabled,
 }: {
   status: ReviewStatus | null;
+  aiDisabled?: boolean;
 }): React.ReactElement {
   if (status === 'REVIEWED') {
     return (
@@ -61,6 +64,13 @@ function ReviewStatusPill({
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label text-label-md">
         <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Generation Failed</span>
+      </span>
+    );
+  }
+  if (aiDisabled && !status) {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label text-label-md">
+        <span>Disabled in Staging</span>
       </span>
     );
   }
@@ -97,6 +107,15 @@ export function ConsultationWorkspaceCard({
     queryFn: ({ signal }) => getAppointmentConsultation(appointmentId, signal),
     enabled: Boolean(appointmentId) && isClinicalUnlocked,
   });
+
+  const apiMetadataQuery = useQuery({
+    queryKey: doctorKeys.apiMetadata,
+    queryFn: ({ signal }) => getApiV1Metadata(signal),
+    enabled: isClinicalUnlocked,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const isAiDisabled = apiMetadataQuery.data?.aiEnabled === false;
 
   const notesForm = useForm<CreateConsultationNoteInput>({
     resolver: zodResolver(createConsultationNoteSchema),
@@ -320,12 +339,21 @@ export function ConsultationWorkspaceCard({
             </div>
           </div>
 
-          <ReviewStatusPill status={aiSummary?.reviewStatus ?? null} />
+          <ReviewStatusPill
+            status={aiSummary?.reviewStatus ?? null}
+            aiDisabled={isAiDisabled}
+          />
         </div>
 
-        <Alert tone="info">
-          AI-generated drafts do not diagnose or prescribe and must be reviewed and edited by the attending doctor before approval. Original consultation notes remain unchanged if AI fails.
-        </Alert>
+        {isAiDisabled ? (
+          <Alert tone="warning" title="AI summary generation is disabled in staging">
+            External AI providers are disabled for this environment. Consultation notes can still be recorded and saved safely, while manual review remains available for any existing drafts.
+          </Alert>
+        ) : (
+          <Alert tone="info">
+            AI-generated drafts do not diagnose or prescribe and must be reviewed and edited by the attending doctor before approval. Original consultation notes remain unchanged if AI fails.
+          </Alert>
+        )}
 
         {aiFeedback ? <Alert tone={aiFeedback.tone}>{aiFeedback.message}</Alert> : null}
 
@@ -361,27 +389,33 @@ export function ConsultationWorkspaceCard({
           <div className="flex flex-col gap-5">
             <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-[12px] bg-primary-soft/60 border border-secondary/20">
               <p className="text-body-sm text-on-primary-soft">
-                {!savedNote
-                  ? 'Save consultation notes above first to enable manual AI summary generation.'
-                  : notesForm.formState.isDirty
-                    ? 'Save your updated consultation notes first so the AI draft reflects your latest text.'
-                    : aiSummary?.reviewStatus === 'PENDING_REVIEW'
-                      ? 'Draft ready below for editing and approval, or regenerate a fresh draft.'
-                      : aiSummary?.reviewStatus === 'FAILED'
-                        ? 'You can retry AI summary generation or write your summary manually.'
-                        : 'Ready to generate an assistive draft from your saved consultation notes.'}
+                {isAiDisabled
+                  ? 'AI summary generation is disabled in this environment. Save consultation notes above without triggering AI requests.'
+                  : !savedNote
+                    ? 'Save consultation notes above first to enable manual AI summary generation.'
+                    : notesForm.formState.isDirty
+                      ? 'Save your updated consultation notes first so the AI draft reflects your latest text.'
+                      : aiSummary?.reviewStatus === 'PENDING_REVIEW'
+                        ? 'Draft ready below for editing and approval, or regenerate a fresh draft.'
+                        : aiSummary?.reviewStatus === 'FAILED'
+                          ? 'You can retry AI summary generation or write your summary manually.'
+                          : 'Ready to generate an assistive draft from your saved consultation notes.'}
               </p>
 
               <Button
                 type="button"
                 variant="primary"
                 disabled={
+                  isAiDisabled ||
                   !savedNote ||
                   notesForm.formState.isDirty ||
                   generateMutation.isPending ||
                   reviewMutation.isPending
                 }
                 onClick={() => {
+                  if (isAiDisabled) {
+                    return;
+                  }
                   setAiFeedback(null);
                   generateMutation.mutate();
                 }}
@@ -393,13 +427,15 @@ export function ConsultationWorkspaceCard({
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
                 )}
                 <span>
-                  {generateMutation.isPending
-                    ? 'Generating...'
-                    : aiSummary?.reviewStatus === 'FAILED'
-                      ? 'Retry AI summary'
-                      : aiSummary?.reviewStatus === 'PENDING_REVIEW'
-                        ? 'Regenerate draft'
-                        : 'Generate AI summary'}
+                  {isAiDisabled
+                    ? 'AI generation disabled'
+                    : generateMutation.isPending
+                      ? 'Generating...'
+                      : aiSummary?.reviewStatus === 'FAILED'
+                        ? 'Retry AI summary'
+                        : aiSummary?.reviewStatus === 'PENDING_REVIEW'
+                          ? 'Regenerate draft'
+                          : 'Generate AI summary'}
                 </span>
               </Button>
             </div>

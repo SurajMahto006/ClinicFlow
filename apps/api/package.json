@@ -15,7 +15,8 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "doctor:provision": "tsx src/scripts/provisionDoctor.ts",
     "holiday:add": "tsx src/scripts/manageClinicHoliday.ts add",
-    "holiday:remove": "tsx src/scripts/manageClinicHoliday.ts remove"
+    "holiday:remove": "tsx src/scripts/manageClinicHoliday.ts remove",
+    "seed:staging": "tsx src/scripts/seedStagingDemo.ts"
   },
   "dependencies": {
     "@clinicflow/shared": "*",

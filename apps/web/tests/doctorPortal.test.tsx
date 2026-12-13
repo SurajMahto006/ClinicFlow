@@ -451,4 +451,143 @@ describe('Doctor Portal workflows', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/reviewed & approved/i)).toBeInTheDocument();
   });
+
+  it('displays disabled-in-staging notice and blocks AI summary triggers when api metadata reports aiEnabled=false', async () => {
+    const doctor = makeDoctorUser();
+    const todayIst = getTodayIstDateString();
+    const apptId = '44444444-4444-4444-8444-444444444444';
+    const generateCalls: string[] = [];
+
+    const appointment: AppointmentDto = {
+      id: apptId,
+      patientId: 'p-404',
+      doctorId: doctor.doctorProfile!.id,
+      slotStartAt: `${todayIst}T12:00:00+05:30`,
+      slotEndAt: `${todayIst}T12:30:00+05:30`,
+      dateIst: todayIst,
+      startTimeIst: '12:00',
+      endTimeIst: '12:30',
+      status: 'COMPLETED',
+      checkedInAt: new Date().toISOString(),
+      startedAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+      cancelledAt: null,
+      cancellationReason: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      patient: {
+        id: 'p-404',
+        fullName: 'Rohan Joshi',
+        phone: null,
+      },
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/auth/me')) {
+          return jsonResponse({ user: doctor });
+        }
+        if (url.endsWith('/api/v1')) {
+          return jsonResponse({
+            service: 'clinicflow-api',
+            version: 'v1',
+            status: 'ok',
+            clinicTimezone: 'Asia/Kolkata',
+            appointmentDurationMinutes: 30,
+            aiEnabled: false,
+          });
+        }
+        if (url.endsWith(`/api/v1/appointments/${apptId}`)) {
+          return jsonResponse({ appointment });
+        }
+        if (url.endsWith(`/api/v1/doctor/appointments/${apptId}/consultation`)) {
+          return jsonResponse({
+            appointmentId: apptId,
+            appointmentStatus: 'COMPLETED',
+            consultationNote: {
+              id: 'note-2',
+              appointmentId: apptId,
+              doctorId: doctor.doctorProfile!.id,
+              patientId: 'p-404',
+              rawNotes: 'Routine follow-up observations recorded.',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+            aiSummary: null,
+          });
+        }
+        if (url.endsWith(`/api/v1/doctor/appointments/${apptId}/ai-summary/generate`)) {
+          generateCalls.push(url);
+          return errorResponse(503, 'AI_PROVIDER_UNAVAILABLE', 'Disabled');
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    renderAppAt([`/doctor/appointments/${apptId}`]);
+
+    expect(
+      await screen.findByText(/ai summary generation is disabled in staging/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^disabled in staging$/i)).toBeInTheDocument();
+    const disabledBtn = screen.getByRole('button', { name: /ai generation disabled/i });
+    expect(disabledBtn).toBeDisabled();
+    expect(generateCalls).toHaveLength(0);
+  });
+
+  it('prevents clearing daily queue date into an All-dates state and validates empty blocked-slot date cleanly', async () => {
+    const user = userEvent.setup();
+    const doctor = makeDoctorUser();
+    const todayIst = getTodayIstDateString();
+
+    const emptySchedule: DoctorScheduleDto = {
+      doctorId: doctor.doctorProfile!.id,
+      weeklySchedules: [],
+      exceptions: [],
+      doctorHolidays: [],
+      clinicHolidays: [],
+      blockedSlots: [],
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/auth/me')) {
+          return jsonResponse({ user: doctor });
+        }
+        if (url.includes('/api/v1/doctor/appointments?')) {
+          return jsonResponse({
+            appointments: [],
+            pagination: { page: 1, pageSize: 50, total: 0, totalPages: 1 },
+          });
+        }
+        if (url.endsWith('/api/v1/doctor/schedule')) {
+          return jsonResponse(emptySchedule);
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    renderAppAt(['/doctor/queue']);
+
+    const dateInput = await screen.findByLabelText(/queue date/i);
+    expect(dateInput).toHaveValue(todayIst);
+    await user.clear(dateInput);
+    expect(dateInput).toHaveValue(todayIst);
+    expect(screen.queryByText(/all dates/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: /my schedule/i }));
+    await user.click(await screen.findByRole('link', { name: /holidays & blocks/i }));
+
+    const blockDateInput = await screen.findByLabelText(/^date \(ist\)$/i);
+    await user.clear(blockDateInput);
+    await user.click(screen.getByRole('button', { name: /add blocked period/i }));
+
+    expect(
+      await screen.findByText(/please select a valid date for the blocked period/i),
+    ).toBeInTheDocument();
+  });
 });

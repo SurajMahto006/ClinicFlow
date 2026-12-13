@@ -13,6 +13,7 @@ import {
   CLINIC_WEEKDAYS,
   countSlotsInWindow,
   formatIstTime12h,
+  timeStringToMinutes,
 } from '../../lib/timezone';
 import {
   doctorKeys,
@@ -141,9 +142,23 @@ export function WeeklySchedulePage(): React.ReactElement {
   if (scheduleQuery.isError) {
     return (
       <Alert tone="error" title="Unable to load weekly schedule">
-        {scheduleQuery.error instanceof ApiClientError
-          ? scheduleQuery.error.message
-          : 'Please try again.'}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>
+            {scheduleQuery.error instanceof ApiClientError
+              ? scheduleQuery.error.message
+              : 'Please try again.'}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void scheduleQuery.refetch();
+            }}
+          >
+            Retry
+          </Button>
+        </div>
       </Alert>
     );
   }
@@ -193,11 +208,19 @@ export function WeeklySchedulePage(): React.ReactElement {
                     onChange={(event) => {
                       const nextStart = event.target.value;
                       setRows((prev) =>
-                        prev.map((item) =>
-                          item.dayOfWeek === row.dayOfWeek
-                            ? { ...item, startTimeIst: nextStart }
-                            : item,
-                        ),
+                        prev.map((item) => {
+                          if (item.dayOfWeek !== row.dayOfWeek) {
+                            return item;
+                          }
+                          const needsEndBump =
+                            timeStringToMinutes(item.endTimeIst) <= timeStringToMinutes(nextStart);
+                          const nextEnd = needsEndBump
+                            ? CLINIC_BOUNDARY_TIMES.find(
+                                (time) => timeStringToMinutes(time) > timeStringToMinutes(nextStart),
+                              ) ?? item.endTimeIst
+                            : item.endTimeIst;
+                          return { ...item, startTimeIst: nextStart, endTimeIst: nextEnd };
+                        }),
                       );
                     }}
                     className="w-auto font-mono text-mono-md py-2"
@@ -227,11 +250,15 @@ export function WeeklySchedulePage(): React.ReactElement {
                     }}
                     className="w-auto font-mono text-mono-md py-2"
                   >
-                    {CLINIC_BOUNDARY_TIMES.slice(1).map((time) => (
-                      <option key={time} value={time}>
-                        {formatIstTime12h(time)}
-                      </option>
-                    ))}
+                    {CLINIC_BOUNDARY_TIMES.slice(1)
+                      .filter(
+                        (time) => timeStringToMinutes(time) > timeStringToMinutes(row.startTimeIst),
+                      )
+                      .map((time) => (
+                        <option key={time} value={time}>
+                          {formatIstTime12h(time)}
+                        </option>
+                      ))}
                   </Select>
                 </div>
 

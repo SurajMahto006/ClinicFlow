@@ -184,7 +184,21 @@ export function DoctorDashboardPage(): React.ReactElement {
             <Skeleton className="h-16 w-full" />
           </div>
         ) : todayQueueQuery.isError ? (
-          <Alert tone="error">Unable to load today&apos;s queue.</Alert>
+          <Alert tone="error">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>Unable to load today&apos;s queue.</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void todayQueueQuery.refetch();
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          </Alert>
         ) : appointments.length === 0 ? (
           <p className="text-body-sm text-on-surface-variant py-3">
             No appointments scheduled for today ({formatIstDate(todayIst)}).

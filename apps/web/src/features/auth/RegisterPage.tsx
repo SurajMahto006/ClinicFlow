@@ -165,7 +165,7 @@ export function RegisterPage(): React.ReactElement {
                     id="reg-password"
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
-                    placeholder="At least 8 characters"
+                    placeholder="At least 10 characters"
                     className="pr-11"
                     hasError={Boolean(errors.password)}
                     aria-describedby={errors.password ? 'reg-password-error' : undefined}

@@ -138,7 +138,9 @@ describe('Authentication and role-protected routing', () => {
 
     await user.type(await screen.findByLabelText(/full name/i), 'Meera Rao');
     await user.type(screen.getByLabelText(/email address/i), 'new.patient@example.com');
-    await user.type(screen.getByLabelText(/^password$/i), 'PatientPass#123');
+    const regPasswordInput = screen.getByLabelText(/^password$/i);
+    expect(regPasswordInput).toHaveAttribute('placeholder', 'At least 10 characters');
+    await user.type(regPasswordInput, 'PatientPass#123');
     await user.type(screen.getByLabelText(/^confirm password$/i), 'DifferentPass#123');
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
@@ -285,9 +287,22 @@ describe('Authentication and role-protected routing', () => {
 
     renderAppAt(['/patient/profile']);
 
-    await user.type(await screen.findByLabelText(/^current password$/i), 'OldPass#1234');
-    await user.type(screen.getByLabelText(/^new password$/i), 'NewPass#1234');
-    await user.type(screen.getByLabelText(/^confirm new password$/i), 'NewPass#1234');
+    const currentPasswordInput = await screen.findByLabelText(/^current password$/i);
+    const newPasswordInput = screen.getByLabelText(/^new password$/i);
+    const confirmNewPasswordInput = screen.getByLabelText(/^confirm new password$/i);
+    expect(newPasswordInput).toHaveAttribute('placeholder', 'At least 10 characters');
+
+    // Submit empty form to check aria-describedby error linkage
+    await user.click(screen.getByRole('button', { name: /update password/i }));
+    expect(await screen.findByText(/current password is required/i)).toBeInTheDocument();
+    expect(newPasswordInput).toHaveAttribute('aria-describedby', 'new-password-error');
+
+    await user.click(screen.getByRole('button', { name: /show new password/i }));
+    expect(newPasswordInput).toHaveAttribute('type', 'text');
+
+    await user.type(currentPasswordInput, 'OldPass#1234');
+    await user.type(newPasswordInput, 'NewPass#1234');
+    await user.type(confirmNewPasswordInput, 'NewPass#1234');
     await user.click(screen.getByRole('button', { name: /update password/i }));
 
     expect(await screen.findByText(/^password updated$/i)).toBeInTheDocument();

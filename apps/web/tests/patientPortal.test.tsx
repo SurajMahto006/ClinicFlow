@@ -371,4 +371,80 @@ describe('Patient Portal workflows', () => {
       screen.getByText(/clinic-wide holiday scheduled on this date/i),
     ).toBeInTheDocument();
   });
+
+  it('links dashboard appointments, exposes retry actions on error, and keeps Book appointment visible on mobile', async () => {
+    const user = userEvent.setup();
+    const patient = makePatientUser();
+    const futureDate = getNextOpenDateIst();
+    let failUpcoming = true;
+
+    const upcomingAppt: AppointmentDto = {
+      id: 'appt-dash-1',
+      patientId: patient.patientProfile!.id,
+      doctorId: DOCTORS[0]!.id,
+      slotStartAt: `${futureDate}T10:00:00+05:30`,
+      slotEndAt: `${futureDate}T10:30:00+05:30`,
+      dateIst: futureDate,
+      startTimeIst: '10:00',
+      endTimeIst: '10:30',
+      status: 'BOOKED',
+      checkedInAt: null,
+      startedAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      cancellationReason: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      doctor: {
+        id: DOCTORS[0]!.id,
+        fullName: 'Dr. Ananya Kulkarni',
+        specialization: 'General Medicine',
+      },
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/auth/me')) {
+          return jsonResponse({ user: patient });
+        }
+        if (url.includes('/api/v1/appointments/me') && url.includes('scope=upcoming')) {
+          if (failUpcoming) {
+            return errorResponse(503, 'DATABASE_UNAVAILABLE', 'Temporary error');
+          }
+          return jsonResponse({
+            appointments: [upcomingAppt],
+            pagination: { page: 1, pageSize: 5, total: 1, totalPages: 1 },
+          });
+        }
+        if (url.includes('/api/v1/appointments/me') && url.includes('scope=history')) {
+          return jsonResponse({
+            appointments: [],
+            pagination: { page: 1, pageSize: 3, total: 0, totalPages: 1 },
+          });
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    renderAppAt(['/patient']);
+
+    expect(
+      await screen.findByText(/unable to load upcoming appointments/i),
+    ).toBeInTheDocument();
+
+    failUpcoming = false;
+    await user.click(screen.getByRole('button', { name: /^retry$/i }));
+
+    const apptLink = await screen.findByRole('link', { name: /dr\. ananya kulkarni/i });
+    expect(apptLink).toHaveAttribute('href', '/patient/appointments');
+
+    await user.click(apptLink);
+    await screen.findByRole('heading', { name: /my appointments/i });
+    const bookLink = within(screen.getByRole('main')).getByRole('link', {
+      name: /book appointment/i,
+    });
+    expect(bookLink).not.toHaveClass('hidden');
+  });
 });

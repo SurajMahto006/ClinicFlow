@@ -114,6 +114,17 @@ describe('ClinicFlow API foundation & security middleware', () => {
     expect(v1Res.status).toBe(200);
     expect(v1Res.body.version).toBe('v1');
     expect(v1Res.body.clinicTimezone).toBe('Asia/Kolkata');
+    expect(v1Res.body.aiEnabled).toBe(true);
+
+    const disabledAiApp = createApp({
+      config: createTestConfig({ AI_PROVIDER: 'disabled' }),
+      logger: pino({ level: 'silent' }),
+      prisma: dummyPrisma,
+      checkDatabaseReadiness: async () => true,
+    });
+    const disabledV1Res = await request(disabledAiApp).get('/api/v1');
+    expect(disabledV1Res.status).toBe(200);
+    expect(disabledV1Res.body.aiEnabled).toBe(false);
 
     const notFoundRes = await request(app).get('/api/v1/does-not-exist');
     expect(notFoundRes.status).toBe(404);

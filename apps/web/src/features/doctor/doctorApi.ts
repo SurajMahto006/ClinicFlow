@@ -1,5 +1,6 @@
 import type {
   AiSummaryReviewInput,
+  ApiV1MetadataDto,
   AppointmentDto,
   AppointmentStatus,
   BlockedSlotDto,
@@ -19,6 +20,7 @@ import type {
 import { apiRequest } from '../../lib/apiClient';
 
 export const doctorKeys = {
+  apiMetadata: ['api', 'v1', 'metadata'] as const,
   queueAll: ['doctor', 'queue'] as const,
   queue: (params: {
     date?: string;
@@ -193,6 +195,20 @@ export async function deleteBlockedSlotRequest(blockId: string): Promise<void> {
     `/api/v1/doctor/schedule/blocks/${encodeURIComponent(blockId)}`,
     { method: 'DELETE' },
   );
+}
+
+export async function getApiV1Metadata(
+  signal?: AbortSignal,
+): Promise<ApiV1MetadataDto | null> {
+  try {
+    const metadata = await apiRequest<ApiV1MetadataDto>('/api/v1', {
+      signal,
+      skipRefresh: true,
+    });
+    return typeof metadata?.aiEnabled === 'boolean' ? metadata : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function getAppointmentConsultation(

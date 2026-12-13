@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { AppointmentDto, AppointmentStatus } from '@clinicflow/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, CalendarPlus } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmDialog } from '../../components/clinic/ConfirmDialog';
 import { StatusBadge } from '../../components/clinic/StatusBadge';
 import { Alert } from '../../components/ui/Alert';
@@ -22,7 +22,9 @@ import {
 
 export function MyAppointmentsPage(): React.ReactElement {
   const queryClient = useQueryClient();
-  const [scope, setScope] = React.useState<'upcoming' | 'history'>('upcoming');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialScope = searchParams.get('scope') === 'history' ? 'history' : 'upcoming';
+  const [scope, setScope] = React.useState<'upcoming' | 'history'>(initialScope);
   const [statusFilter, setStatusFilter] = React.useState<AppointmentStatus | ''>('');
   const [page, setPage] = React.useState(1);
   const [cancelTarget, setCancelTarget] = React.useState<AppointmentDto | null>(null);
@@ -76,6 +78,11 @@ export function MyAppointmentsPage(): React.ReactElement {
     setScope(nextScope);
     setStatusFilter('');
     setPage(1);
+    if (nextScope === 'history') {
+      setSearchParams({ scope: 'history' }, { replace: true });
+    } else if (searchParams.has('scope')) {
+      setSearchParams({}, { replace: true });
+    }
   };
 
   return (
@@ -143,7 +150,7 @@ export function MyAppointmentsPage(): React.ReactElement {
             <option value="CANCELLED">Cancelled</option>
           </Select>
 
-          <Button asChild size="md" className="hidden sm:inline-flex">
+          <Button asChild size="md" className="w-full sm:w-auto">
             <Link to="/patient/doctors">
               <CalendarPlus className="w-4 h-4" aria-hidden="true" />
               <span>Book appointment</span>

@@ -24,3 +24,12 @@ export interface ReadyResponse {
   };
   timestamp: string;
 }
+
+export interface ApiV1MetadataDto {
+  service: string;
+  version: string;
+  status: string;
+  clinicTimezone: string;
+  appointmentDurationMinutes: number;
+  aiEnabled: boolean;
+}
